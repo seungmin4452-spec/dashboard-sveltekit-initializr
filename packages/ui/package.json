@@ -1,25 +1,47 @@
 {
   "name": "@wiax/dashboard-ui",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "description": "공통 화면 자산: v18.1 테마, 표시 형식, Svelte 컴포넌트",
+  "license": "UNLICENSED",
+  "sideEffects": [
+    "**/*.css"
+  ],
   "exports": {
-    "./styles.css": "./src/styles.css",
-    "./format": "./src/format.ts",
+    "./styles.css": "./dist/styles.css",
+    "./format": {
+      "types": "./dist/format.d.ts",
+      "import": "./dist/format.js"
+    },
     "./*.svelte": {
-      "svelte": "./src/*.svelte",
-      "default": "./src/*.svelte"
-    }
+      "types": "./dist/*.svelte.d.ts",
+      "svelte": "./dist/*.svelte",
+      "default": "./dist/*.svelte"
+    },
+    "./package.json": "./package.json"
   },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*",
+    "!dist/**/*.spec.*"
+  ],
   "scripts": {
+    "build": "svelte-package -i src -o dist --tsconfig ./tsconfig.build.json",
+    "prepack": "pnpm run build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run --dir test"
+  },
+  "publishConfig": {
+    "registry": "https://gitlab.example.com/api/v4/projects/0/packages/npm/"
+  },
+  "engines": {
+    "node": ">=22"
   },
   "peerDependencies": {
     "svelte": "^5.0.0"
   },
   "devDependencies": {
+    "@sveltejs/package": "^3.0.3",
     "svelte": "^5.0.0",
     "svelte-check": "^4.0.0",
     "typescript": "^6.0.0",

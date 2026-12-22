@@ -6,7 +6,7 @@
 
 | 단계 | 상태 | 완료 기준 확인 | 비고 |
 |---|---|---|---|
-| 0. 패키지 배포 준비 | 대기 | - | |
+| 0. 패키지 배포 준비 | 완료 (2026-12-22) | verifier 6/6 통과, security 높음·중간 없음 | 첫 배포 버전 0.2.0 예정 (changeset 대기) |
 | 1-1. templates/base | 대기 | - | |
 | 1-2. starter-core | 대기 | - | |
 | 1-3. create-dashboard CLI | 대기 | - | |
@@ -50,6 +50,22 @@
 
 - 이 PC: **Docker 있음**(Postgres 컨테이너, 이미지 빌드 시험 가능), **Google OAuth 시험 클라이언트 있음**(사용자가 직접 `.env`에 넣고 수동 로그인 확인. 에이전트는 값을 읽지 않는다).
 - 자동 시험에서는 OAuth·BigQuery·Sheets·Chat 웹훅을 모의 객체로 대체. Postgres는 Docker 컨테이너로 실제 시험 가능.
+
+### 0단계 결과 (2026-12-22)
+
+- core는 `tsc`(`tsconfig.build.json`), ui는 `@sveltejs/package@^3`(4.x는 Node 24+ 요구라 제외). exports·files 모두 `dist`. import 경로는 이전과 동일.
+- 워크스페이스에서 앱 check·test·dev 전에 `pnpm build:packages` 필요 → 루트 `check`/`test`/`dev` 스크립트가 자동 실행. CI 순서: install → build:packages → check/test.
+- `dashboard.invalidate(id?)`: id면 해당 캐시만, 없으면 전체, 알 수 없는 id는 무시.
+- Changesets 3.x. 비공개 앱(feed 등)은 버전을 올리지 않음. 버전 올리기는 `pnpm version-packages`.
+- 버전 정책(잠정, 사용자 확인 필요): 0.x 동안 minor = 깨지는 변경, 기능 추가·수정 = patch. 템플릿은 `^0.x.0`.
+- ui 시험 파일은 `packages/ui/test/`로 옮겨 dist에 만들어지지 않게 함(보안 L1).
+
+### 1단계에 넘길 것
+
+- **템플릿의 `@wiax/*` 범위는 `^0.2.0`** (첫 배포가 0.2.0).
+- **SvelteKit 3.6.0에는 `$lib` 별칭이 없음** → 템플릿은 feed처럼 `#lib/*`(package.json `imports`) 사용.
+- **`.npmrc`에 `@wiax:registry=<GitLab 주소>` 필수**(보안 L2: 없으면 공개 npm에서 같은 이름을 받는 의존성 혼동 위험). 토큰은 `${NPM_TOKEN}`/`${CI_JOB_TOKEN}` 변수 참조만.
+- 외부 설치 시험은 로컬 `.tgz`를 `file:` 또는 `pnpm.overrides`로.
 
 ## 남은 문제
 

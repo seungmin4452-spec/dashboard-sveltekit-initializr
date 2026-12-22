@@ -107,6 +107,12 @@ export interface Dashboard {
   dataset(id: string): Promise<DatasetResponse>;
   /** 데이터셋 목록 (API 안내용) */
   catalog(): { id: string; description: string; source: string }[];
+  /**
+   * 서버 메모리 캐시를 비운다. id 를 주면 그 데이터셋만, 생략하면 전체.
+   * 다음 dataset() 호출은 원천을 다시 읽는다. 알 수 없는 id 는 아무 일도 하지 않는다.
+   * (예: 배치가 스냅샷을 새로 쓴 직후, 관리자 "새로고침" 버튼)
+   */
+  invalidate(id?: string): void;
 }
 
 export function defineDashboard(config: DashboardConfig): Dashboard {
@@ -120,6 +126,10 @@ export function defineDashboard(config: DashboardConfig): Dashboard {
         description: def.description ?? '',
         source: def.source.kind,
       })),
+    invalidate(id) {
+      if (id === undefined) cache.clear();
+      else cache.delete(id);
+    },
     async dataset(id) {
       const def = Object.hasOwn(config.datasets, id) ? config.datasets[id] : undefined;
       if (!def) throw new DatasetError(404, `알 수 없는 데이터셋입니다: ${id}`);

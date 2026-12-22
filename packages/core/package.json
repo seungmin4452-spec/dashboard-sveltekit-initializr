@@ -1,17 +1,39 @@
 {
   "name": "@wiax/dashboard-core",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "description": "데이터셋 정의·원천 어댑터·데이터셋 API·데이터 클라이언트",
+  "license": "UNLICENSED",
+  "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts",
-    "./contract": "./src/contract.ts",
-    "./client": "./src/client.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./contract": {
+      "types": "./dist/contract.d.ts",
+      "import": "./dist/contract.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.js"
+    },
+    "./package.json": "./package.json"
   },
+  "files": [
+    "dist"
+  ],
   "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "prepack": "pnpm run build",
     "check": "tsc --noEmit",
     "test": "vitest run"
+  },
+  "publishConfig": {
+    "registry": "https://gitlab.example.com/api/v4/projects/0/packages/npm/"
+  },
+  "engines": {
+    "node": ">=22"
   },
   "peerDependencies": {
     "zod": "^4.0.0"

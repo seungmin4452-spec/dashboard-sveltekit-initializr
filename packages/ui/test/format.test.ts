@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { datePlus, fmt, pct, sum, unique } from './format.ts';
+import { datePlus, fmt, pct, sum, unique } from '../src/format.ts';
 
 test('빈 값과 숫자 형식', () => {
   expect(fmt(null)).toBe('–');
