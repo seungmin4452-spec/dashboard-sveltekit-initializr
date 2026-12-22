@@ -1,0 +1,13 @@
+{
+  "name": "__DASH_SLUG__-dashboard",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@wiax/dashboard-core": "^0.1.0",
+    "@wiax/dashboard-ui": "^0.1.0"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.0"
+  }
+}

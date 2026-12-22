@@ -1,0 +1,70 @@
+# 대시보드 CI: install → check → test → build → docker
+# 레지스트리 토큰은 CI 변수만 쓴다. 저장소·이 파일에 토큰을 적지 않는다.
+#   NPM_TOKEN: @wiax 패키지 읽기 (기본은 CI_JOB_TOKEN. 레지스트리 프로젝트의 Job token 허용 목록에 이 프로젝트를 추가)
+#   CI_REGISTRY_*: GitLab 컨테이너 레지스트리 (GitLab 이 자동으로 준다)
+
+stages: [install, check, test, build, docker]
+
+variables:
+  NPM_TOKEN: $CI_JOB_TOKEN
+  PNPM_STORE_DIR: .pnpm-store
+
+default:
+  image: node:22-alpine
+
+.pnpm:
+  before_script:
+    - corepack enable
+    - pnpm config set store-dir "$PNPM_STORE_DIR"
+    - pnpm install --frozen-lockfile
+  cache:
+    key:
+      files: [pnpm-lock.yaml]
+    paths: [.pnpm-store/]
+    policy: pull
+
+install:
+  stage: install
+  extends: .pnpm
+  cache:
+    key:
+      files: [pnpm-lock.yaml]
+    paths: [.pnpm-store/]
+    policy: pull-push
+  script:
+    - pnpm ls --depth 0
+
+check:
+  stage: check
+  extends: .pnpm
+  script:
+    - pnpm check
+
+test:
+  stage: test
+  extends: .pnpm
+  script:
+    - pnpm test
+
+build:
+  stage: build
+  extends: .pnpm
+  script:
+    - pnpm build
+  artifacts:
+    paths: [build/]
+    expire_in: 1 day
+
+docker:
+  stage: docker
+  image: docker:27
+  services: [docker:27-dind]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - docker build --secret id=npm_token,env=NPM_TOKEN -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA" -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG" .
+    - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
+    - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG"
+  # 배포(서버에서 새 이미지로 컨테이너 교체)는 팀 인프라에 맞춰 이 뒤에 작업을 추가한다.

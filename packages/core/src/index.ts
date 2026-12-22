@@ -27,13 +27,19 @@ export interface Source {
   read(table: string): Promise<SourceResult>;
 }
 
-/** 원천·계약 오류. status 는 데이터셋 API 의 HTTP 상태 코드로 쓴다. */
+/**
+ * 원천·계약 오류. status 는 데이터셋 API 의 HTTP 상태 코드로 쓴다.
+ * message 는 API 응답에 그대로 나가므로 서버 경로·파일 내용·원천 값을 넣지 않는다.
+ * 경로와 원래 오류처럼 서버 로그에만 남길 정보는 cause 에 담는다.
+ */
 export class DatasetError extends Error {
   constructor(
     public status: number,
     message: string,
+    options?: { cause?: unknown },
   ) {
-    super(message);
+    super(message, options);
+    this.name = 'DatasetError';
   }
 }
 
@@ -63,14 +69,30 @@ export function jsonSnapshot(path: string): Source {
   return {
     kind: 'snapshot',
     async read(table) {
+      // 응답 메시지에는 경로·파일 내용을 넣지 않는다. 경로와 원래 오류는 cause(서버 로그용)에만.
       let mtime: number;
       try {
         mtime = (await stat(path)).mtimeMs;
-      } catch {
-        throw new DatasetError(503, `스냅샷 파일이 없습니다: ${path}. 배치를 먼저 실행하세요.`);
+      } catch (error) {
+        throw new DatasetError(503, '스냅샷 파일이 없습니다. 배치를 먼저 실행하세요.', { cause: { path, error } });
       }
       if (cached?.mtime !== mtime) {
-        cached = { mtime, data: JSON.parse(await readFile(path, 'utf8')) };
+        let raw: string;
+        try {
+          raw = await readFile(path, 'utf8');
+        } catch (error) {
+          throw new DatasetError(503, '스냅샷 파일을 읽지 못했습니다.', { cause: { path, error } });
+        }
+        let data: unknown;
+        try {
+          data = JSON.parse(raw);
+        } catch (error) {
+          throw new DatasetError(502, '스냅샷 파일 형식이 올바르지 않습니다. 배치를 다시 실행하세요.', { cause: { path, error } });
+        }
+        if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+          throw new DatasetError(502, '스냅샷 파일 형식이 올바르지 않습니다. 배치를 다시 실행하세요.', { cause: { path } });
+        }
+        cached = { mtime, data: data as Record<string, unknown> };
       }
       const rows = cached.data[table];
       if (!Array.isArray(rows)) throw new DatasetError(502, `스냅샷에 '${table}' 테이블이 없습니다.`);
@@ -143,7 +165,8 @@ export function defineDashboard(config: DashboardConfig): Dashboard {
           .slice(0, 3)
           .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
           .join(' / ');
-        throw new DatasetError(502, `${id}: 데이터 계약 위반 — ${where}`);
+        // issue.message 에 원천 값을 넣지 않는다(num 참고). 전체 오류는 cause 에.
+        throw new DatasetError(502, `${id}: 데이터 계약 위반 — ${where}`, { cause: parsed.error });
       }
       const value: DatasetResponse = {
         meta: { id, dashboard: config.name, origin, updated, count: parsed.data.length },

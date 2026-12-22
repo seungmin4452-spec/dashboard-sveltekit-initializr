@@ -28,6 +28,8 @@
 ### 병렬 실행 규칙
 
 - 쓰는 경로가 겹치지 않을 때만 병렬로 돌린다.
+- **무거운 작업은 동시에 하나만**: `pnpm install`, 워크스페이스 빌드(`build:packages`), 임시 폴더 생성·설치·빌드 시험, Docker 빌드를 하는 에이전트는 한 번에 하나만 돌린다. 겹치면 서로 느려지고 시간 초과로 시험이 흔들린다(1단계에서 15초짜리 시험이 71초로 늘고 1개 실패). 읽기 전용 점검(`security-reviewer`)이나 소스만 고치는 작업은 함께 돌려도 된다.
+- **검증 중에는 수정 금지**: `starter-verifier`가 도는 동안 소스·템플릿·패키지를 고치는 에이전트를 돌리지 않는다. 순서는 구현 → 보안 점검·수정 → 완료 기준 검증(마지막 한 번).
 - 1단계: `template-builder`와 `generator-engineer`는 병렬 가능. 단, 생성기 스냅샷 시험은 템플릿이 확정된 뒤 갱신한다.
 - 3단계: 기능별 `feature-builder`는 병렬 가능. 단 `crud`는 `auth`·`db`가 끝난 뒤.
 - 루트 `package.json`, `pnpm-workspace.yaml`, `docs/progress.md`는 메인만 수정한다.

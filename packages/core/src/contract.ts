@@ -28,7 +28,7 @@ export const num = z
     if (value == null || (typeof value === 'string' && !value.trim())) return null;
     const n = Number(value);
     if (Number.isFinite(n)) return n;
-    ctx.issues.push({ code: 'custom', message: `숫자가 아닙니다: ${value}`, input: value });
+    ctx.issues.push({ code: 'custom', message: '숫자가 아닙니다', input: value });
     return z.NEVER;
   });
 

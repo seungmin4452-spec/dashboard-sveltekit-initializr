@@ -67,6 +67,41 @@ importers:
         specifier: ^4.0.0
         version: 4.6.7
 
+  packages/create-dashboard:
+    dependencies:
+      '@clack/prompts':
+        specifier: ^1.9.0
+        version: 1.9.0
+      '@wiax/starter-core':
+        specifier: workspace:^
+        version: link:../starter-core
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.8
+      typescript:
+        specifier: ^6.0.0
+        version: 6.0.3
+      vitest:
+        specifier: ^5.0.0
+        version: 5.1.2(@types/node@22.20.8)(vite@8.4.5(@types/node@22.20.8)(yaml@2.9.1))
+
+  packages/starter-core:
+    dependencies:
+      zod:
+        specifier: ^4.0.0
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.8
+      typescript:
+        specifier: ^6.0.0
+        version: 6.0.3
+      vitest:
+        specifier: ^5.0.0
+        version: 5.1.2(@types/node@22.20.8)(vite@8.4.5(@types/node@22.20.8)(yaml@2.9.1))
+
   packages/ui:
     devDependencies:
       '@sveltejs/package':

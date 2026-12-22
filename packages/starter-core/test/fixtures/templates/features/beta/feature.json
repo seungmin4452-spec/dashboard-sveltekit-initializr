@@ -1,0 +1,6 @@
+{
+  "devDependencies": {
+    "zeta-tool": "^2.0.0"
+  },
+  "env": [{ "key": "BETA_TOKEN", "description": "베타 토큰 (CI 변수로 주입)" }]
+}

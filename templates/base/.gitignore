@@ -1,0 +1,35 @@
+node_modules/
+.svelte-kit/
+build/
+dist/
+coverage/
+.pnpm-store/
+
+# 비밀값: 키 이름은 .env.example 에만 둔다
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+service-account*.json
+credentials*.json
+client_secret*.json
+token.json
+*.p12
+*.pfx
+.envrc
+
+# 실제 데이터와 로그는 저장소에 넣지 않는다
+data/
+logs/
+*.log
+*.csv
+*.xlsx
+*.xls
+*.tsv
+*.parquet
+*.sqlite
+*.db
+
+.DS_Store
+Thumbs.db

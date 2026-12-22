@@ -1,4 +1,4 @@
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
@@ -100,5 +100,76 @@ describe('invalidate', () => {
     expect(() => dash.invalidate('nope')).not.toThrow();
     await dash.dataset('a');
     expect(src.calls.a).toBe(1);
+  });
+});
+
+describe('응답 메시지에 서버 경로·파일 내용을 넣지 않는다 (보안 M3)', () => {
+  async function failure(source: Source): Promise<DatasetError> {
+    const dash = defineDashboard({ name: 't', datasets: { cust: { schema, source } } });
+    const error = await dash.dataset('cust').then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(DatasetError);
+    return error as DatasetError;
+  }
+
+  async function tempDir() {
+    return mkdtemp(join(tmpdir(), 'dash-secret-dir-'));
+  }
+
+  function expectNoLeak(error: DatasetError, path: string, content?: string) {
+    expect(error.message).not.toContain(path);
+    expect(error.message).not.toContain('dash-secret-dir-');
+    expect(error.message).not.toMatch(/[A-Za-z]:\\|\/tmp\/|\.json/);
+    if (content) expect(error.message).not.toContain(content);
+    expect(error.cause).toMatchObject({ path });
+  }
+
+  test('파일 없음: 503, 경로는 cause 에만', async () => {
+    const file = join(await tempDir(), 'missing.json');
+    const error = await failure(jsonSnapshot(file));
+    expect(error.status).toBe(503);
+    expect(error.message).toBe('스냅샷 파일이 없습니다. 배치를 먼저 실행하세요.');
+    expectNoLeak(error, file);
+    expect((error.cause as { error: unknown }).error).toBeInstanceOf(Error);
+  });
+
+  test('읽기 실패: 503, 원래 오류는 cause 에만', async () => {
+    // stat 은 되고 readFile 은 실패하는 경로: 디렉터리 (EISDIR)
+    const file = join(await tempDir(), 'snap.json');
+    await mkdir(file);
+    const error = await failure(jsonSnapshot(file));
+    expect(error.status).toBe(503);
+    expect(error.message).toBe('스냅샷 파일을 읽지 못했습니다.');
+    expectNoLeak(error, file);
+    expect((error.cause as { error: unknown }).error).toBeInstanceOf(Error);
+  });
+
+  test('JSON 깨짐: 502, 파일 앞부분이 메시지에 섞이지 않는다', async () => {
+    const file = join(await tempDir(), 'snap.json');
+    await writeFile(file, 'month,customer,ton\n2026-01,SECRET-CUSTOMER,12\n');
+    const error = await failure(jsonSnapshot(file));
+    expect(error.status).toBe(502);
+    expect(error.message).toBe('스냅샷 파일 형식이 올바르지 않습니다. 배치를 다시 실행하세요.');
+    expectNoLeak(error, file, 'month');
+    expect(error.message).not.toContain('SECRET');
+    expect((error.cause as { error: unknown }).error).toBeInstanceOf(SyntaxError);
+  });
+
+  test('JSON 이 객체가 아니면(null·배열) 502', async () => {
+    const file = join(await tempDir(), 'snap.json');
+    await writeFile(file, 'null');
+    const error = await failure(jsonSnapshot(file));
+    expect(error.status).toBe(502);
+    expectNoLeak(error, file);
+  });
+
+  test('계약 위반: 위치는 남기고 원천 값은 메시지에 넣지 않는다', async () => {
+    const error = await failure(fixture(() => ({ cust: [{ code: 'A', ton: 'SECRET-VALUE' }] })));
+    expect(error.status).toBe(502);
+    expect(error.message).toContain('0.ton');
+    expect(error.message).not.toContain('SECRET-VALUE');
+    expect(error.cause).toBeInstanceOf(z.ZodError);
   });
 });

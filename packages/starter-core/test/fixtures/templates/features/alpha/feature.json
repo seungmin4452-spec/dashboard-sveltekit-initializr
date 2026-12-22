@@ -1,0 +1,11 @@
+{
+  "dependencies": {
+    "left-pad": "^1.3.0",
+    "@wiax/dashboard-core": "^0.0.1"
+  },
+  "env": [
+    { "key": "ALPHA_KEY", "description": "알파 키" },
+    { "key": "DASHBOARD_SOURCE", "description": "이미 있는 키는 다시 넣지 않는다" }
+  ],
+  "readme": "알파 기능 안내 문단. 슬러그는 그대로 둔다."
+}
