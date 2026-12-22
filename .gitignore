@@ -1,0 +1,11 @@
+node_modules/
+.svelte-kit/
+build/
+dist/
+*.tgz
+.env
+.env.*
+!.env.example
+data/
+logs/
+.claude/settings.local.json
