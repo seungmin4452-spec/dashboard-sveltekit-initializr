@@ -1,0 +1,16 @@
+{
+  "name": "dashboard-starter",
+  "private": true,
+  "type": "module",
+  "description": "대시보드 스타터: 공통 패키지(@wiax/*), 템플릿, 생성기, CLI, 스타터 웹",
+  "scripts": {
+    "dev": "pnpm --filter feed dev",
+    "build": "pnpm -r build",
+    "check": "pnpm -r check",
+    "test": "pnpm -r test"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@10.30.0"
+}

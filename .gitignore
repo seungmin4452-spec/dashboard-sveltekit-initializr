@@ -9,3 +9,4 @@ dist/
 data/
 logs/
 .claude/settings.local.json
+*.tsbuildinfo

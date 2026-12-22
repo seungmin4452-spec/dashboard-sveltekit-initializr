@@ -1,0 +1,25 @@
+{
+  "name": "@wiax/dashboard-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "데이터셋 정의·원천 어댑터·데이터셋 API·데이터 클라이언트",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contract": "./src/contract.ts",
+    "./client": "./src/client.ts"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^6.0.0",
+    "vitest": "^5.0.0",
+    "zod": "^4.0.0"
+  }
+}
