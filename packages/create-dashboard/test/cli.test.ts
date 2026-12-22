@@ -89,6 +89,15 @@ describe('인자형 (--yes)', () => {
     expect(read('feed', '.env.example')).toContain('# 추가 키\nEXTRA_KEY=\n');
   });
 
+  it('--features는 공백·빈 값·중복을 정리한다 (웹과 같은 parseFeatureList)', async () => {
+    const code = await run(['feed', '--name', '사료', '--features', ' extra, ,extra,', '--yes'], io({ metadata: metaWithExtra }));
+    expect(err).toEqual([]);
+    expect(code).toBe(0);
+    const record = JSON.parse(read('feed', '.wiax', 'starter.json'));
+    expect(record.request.features).toEqual(['extra']);
+    expect(record.features).toEqual(['extra']);
+  });
+
   it('--features 없이 --yes면 기본 선택 기능(available·default)을 켠다', async () => {
     await run(['feed', '--name', '사료', '--yes'], io({ metadata: metaWithExtra }));
     expect(JSON.parse(read('feed', '.wiax', 'starter.json')).features).toEqual(['extra']);

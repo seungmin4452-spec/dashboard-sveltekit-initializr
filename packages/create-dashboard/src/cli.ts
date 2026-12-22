@@ -10,6 +10,7 @@ import {
   generate,
   nameSchema,
   orgDbSchema,
+  parseFeatureList,
   resolveFeatures,
   slugSchema,
   type StarterIssue,
@@ -76,13 +77,6 @@ function zodCheck(schema: { safeParse(v: unknown): { success: boolean; error?: {
     const r = schema.safeParse(v);
     return r.success ? undefined : r.error?.issues[0]?.message;
   };
-}
-
-function parseFeatureList(value: string): string[] {
-  return value
-    .split(',')
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
 }
 
 /** 폴더가 없거나 비어 있으면 통과. 비어 있지 않으면 --force 없이는 CliError. */

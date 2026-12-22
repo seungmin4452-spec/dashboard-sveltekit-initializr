@@ -5,6 +5,7 @@
   "description": "대시보드 스타터: 공통 패키지(@wiax/*), 템플릿, 생성기, CLI, 스타터 웹",
   "scripts": {
     "dev": "pnpm build:packages && pnpm --filter feed dev",
+    "dev:starter": "pnpm build:packages && pnpm --filter starter dev",
     "build": "pnpm -r build",
     "build:packages": "pnpm --filter \"./packages/*\" build",
     "check": "pnpm build:packages && pnpm -r check",

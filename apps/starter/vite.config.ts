@@ -1,0 +1,38 @@
+import adapter from '@sveltejs/adapter-node';
+import { sveltekit } from '@sveltejs/kit/vite';
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig(() => {
+  /**
+   * 스타터가 열리는 경로. 운영은 https://<대시보드 도메인>/starter/ 이다.
+   * BASE_PATH 로 바꿀 수 있고, 빈 값(BASE_PATH=)이면 루트(/)에서 열린다. 빌드할 때 값이 정해진다.
+   */
+  const base = (process.env.BASE_PATH ?? '/starter').replace(/\/+$/, '') as '' | `/${string}`;
+
+  return {
+    plugins: [
+      sveltekit({
+        adapter: adapter(),
+        paths: { base },
+        inlineStyleThreshold: 64 * 1024,
+        // SvelteKit이 넣는 인라인 스크립트·스타일에는 nonce/hash를 붙인다(mode auto). 외부 출처는 허용하지 않는다.
+        csp: {
+          mode: 'auto',
+          directives: {
+            'default-src': ['self'],
+            'script-src': ['self'],
+            'style-src': ['self'],
+            'img-src': ['self', 'data:'],
+            'object-src': ['none'],
+            'base-uri': ['self'],
+            'form-action': ['self'],
+            'frame-ancestors': ['none'],
+          },
+        },
+      }),
+    ],
+    // 템플릿 묶음(templates.json?raw)을 서버 번들에 넣어 실행 시 파일 경로에 기대지 않는다.
+    ssr: { noExternal: ['@wiax/starter-core', '@wiax/dashboard-ui'] },
+    test: { include: ['src/**/*.test.ts'] },
+  };
+});

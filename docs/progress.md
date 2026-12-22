@@ -10,7 +10,7 @@
 | 1-1. templates/base | 완료 (2026-12-22) | verifier 53/53 통과(stage1.mjs --docker), security 높음·중간 없음 | Docker 빌드·healthy·비루트·토큰 미잔류 확인 |
 | 1-2. starter-core | 완료 (2026-12-22) | 위와 같음, 시험 103개 | 결정성 28파일 동일 |
 | 1-3. create-dashboard CLI | 완료 (2026-12-22) | 위와 같음, 시험 19개(+1 건너뜀) | tgz 설치본으로 생성→install/check/build/test/dev 통과 |
-| 2. apps/starter | 대기 | - | Google 로그인은 auth 완료 후 연결 |
+| 2. apps/starter | 완료 (2026-12-22) | verifier 76/76 통과(stage2.mjs 전체 118초), 메인 재실행 72/72(--skip-build --skip-workspace), security 높음 0·중간 1→수정 | Google 로그인은 auth 완료 후 연결 |
 | 3. 기능 조각 (log, auth, db, crud, grid, batch-*) | 대기 | - | |
 | 5. 스타터 CI | 대기 | - | |
 
@@ -120,10 +120,65 @@
 - 레지스트리가 없어 Docker 시험은 임시 사본의 Dockerfile에 `COPY vendor ./vendor`를 install 전에 넣어 tgz를 썼다(템플릿 Dockerfile은 그대로). dev 확인은 `vite dev --port 5199`(템플릿 dev 포트 5173 고정).
 - 미확인: 실제 레지스트리 설치, Linux에서 스크립트 실행, 스크립트 정리 코드 수정분 재실행, GitLab CI 실제 실행, 대화형 CLI(TTY).
 
+### 2단계 공유 계약 (메인 결정, 2026-12-22)
+
+- **위치·형태**: `apps/starter`, 패키지 이름 `starter`(private, 워크스페이스 멤버). SvelteKit 3.6 + adapter-node, 버전은 `templates/base/package.json`과 같은 범위로 고정(`latest` 금지). 의존성: `@wiax/starter-core`·`@wiax/dashboard-ui`는 `workspace:*`. `#lib/*` 별칭(SvelteKit 3.6에 `$lib` 없음). 서버 코드는 `process.env`를 읽는다.
+- **템플릿 주입**: 서버는 `@wiax/starter-core/templates.json`을 읽어 `parseTemplateBundle()`로 한 번 파싱해 두고 `generateFiles(req, meta, templates, now)`를 쓴다(adapter-node 번들 뒤에도 파일 시스템 상대 경로에 기대지 않도록). 웹은 생성 규칙을 다시 구현하지 않는다 — 검증·해석·병합·금지 검사는 모두 starter-core 함수 호출.
+- **요청 쿼리(공유 링크·API 공통)**: `name`, `slug`, `orgDb`, `features`(쉼표 구분). `features` 쿼리가 **없으면** `defaultFeatures(meta)`(CLI와 같음), **있지만 비었으면** 기능 없음. 중복·앞뒤 공백 제거는 CLI의 `parseFeatureList`와 같은 규칙. 화면 선택값은 `history.replaceState`로 URL 쿼리에 반영하고, 링크로 열면 복원.
+- **API**
+  - `GET /api/metadata` → `StarterMetadata`(레지스트리 조회 반영 후).
+  - `GET /api/preview?…` → `{ files: { path, size }[], features, notices }`. `files`는 `comparePaths` 순서, `size`는 UTF-8 바이트 수(바이너리는 바이트 길이). `features`는 해석 후 기능 목록.
+  - `GET /api/preview?…&file=<경로>` → `{ path, size, binary, content }`(JSON, 바이너리는 `content: null`). 생성 결과에 없는 경로는 404 `{ error }`. 내용은 언제나 JSON 문자열로만 돌려준다(text/html 금지).
+  - `GET /api/starter.zip?…` → `application/zip`, `Content-Disposition: attachment; filename="<slug>-dashboard.zip"`. 최상위 폴더 `<slug>-dashboard/` 하나. 항목은 `comparePaths` 순서, 모든 항목 시각은 고정 상수 `1980-01-01T00:00:00Z`(로컬 시간대 영향 없게), 권한 비트 고정. 같은 요청이면 `.wiax/starter.json`을 빼고 바이트가 같아야 한다.
+  - `GET /health` → `200 text/plain` `ok`. 로그인 훅이 켜져도 항상 열림.
+  - 검증 실패 → `400 { error, issues }`(`StarterValidationError.issues`). 생성 실패(`StarterGenerateError`) → `500 { error: summary }` — **`summary`만** 쓰고 경로·details는 응답에 넣지 않는다(서버 로그에만). 쿼리 값 하나가 지나치게 길면(예: 200자 초과) 검증 전에 400.
+- **레지스트리 조회**: 환경 변수 `STARTER_REGISTRY_URL`(npm 레지스트리 기준 주소)·`STARTER_REGISTRY_TOKEN`(읽기 전용). URL이 없으면 조회하지 않고 메타데이터 고정 버전을 쓴다(기본값, 이 PC 시험도 이 상태). 있으면 `meta.packages`의 각 패키지 `dist-tags.latest`를 조회(시간 제한 약 3초, 결과 약 10분 캐시)해 `^x.y.z`(정확히 `^\d+\.\d+\.\d+`만 인정)로 덮어쓴다. 실패하면 고정 버전 + 한 줄 경고 로그(토큰·응답 본문 미포함). 토큰은 로그·응답·클라이언트 번들에 절대 나오지 않는다. ※ 웹 zip = CLI 결과는 조회가 꺼져 있거나 실패했을 때 성립(CLI는 메타데이터 고정 버전).
+- **생성 로그**: zip 내려받기마다 stdout 한 줄 JSON `{"ts","event":"starter.generate","slug","features"}`. 이름·IP·사용자 정보·User-Agent는 넣지 않는다. 미리보기는 로그하지 않는다.
+- **화면**: 지시서 2단계 "화면" 그대로(왼쪽 입력·기능 목록[설명, requires 안내, 준비 중 표시], 오른쪽 파일 트리 미리보기+파일 내용, 아래 zip 받기·CLI 명령 복사·공유 링크 복사, 자동 변경 이유 `role="status"`). `@wiax/dashboard-ui` 스타일 사용. 입력 오류는 서버 `issues`를 필드 옆에 보여 준다. 준비 중 기능은 선택 불가.
+- **CLI 명령 형식** (보안 M1·L5 반영 수정): `pnpm create @wiax/dashboard <slug> --name "<name>" --slug <slug> --org-db <orgDb> --features=<a,b> --yes`. 기능이 없으면 `--features=`. 이 명령으로 CLI를 실행한 결과가 같은 쿼리의 웹 zip과 같아야 한다.
+- **로그인 연결 지점**: `src/hooks.server.ts`에 인증 훅 자리(`#lib/server/auth.ts`)를 만들고 `STARTER_AUTH` 환경 변수가 `google`일 때만 켠다(2단계에서는 켜면 "아직 연결되지 않음"으로 503, 기본 꺼짐). `/health`는 예외. 실제 연결은 3단계 auth 후.
+- **배포**: 2단계에서는 `pnpm --filter starter build` → `node build`(adapter-node)로 동작까지. Dockerfile·Nginx·CI 연결은 2단계 완료 시 사용자에게 배포 대상을 확인한 뒤 정한다.
+- **완료 기준 검증**: `scripts/verify/stage2.mjs` — 빌드된 서버를 띄워 여러 요청(기본, 기능 없음, 한글·특수문자 이름)에 대해 웹 zip을 풀어 같은 요청의 CLI(빌드된 `create-dashboard`) 결과와 파일 목록·내용 비교(`.wiax/starter.json`의 generatedAt만 예외), 같은 요청 zip 두 번 결정성, API 응답 형식·400·404·health, 생성 로그 형식.
+
+### 2단계 결과 (starter-web 보고, 2026-12-22, 메인 승인)
+
+- 구현: check 0오류, test 41개, build, curl 점검, 웹 zip↔CLI 수동 diff(`generatedAt`만 다름), `pnpm check` 통과. 브라우저 실제 조작은 미확인.
+- **배포 경로 `/starter/` 승인**(지시서 8장 기본안): `paths.base` 기본 `/starter`, `BASE_PATH`로 덮어씀(빈 값이면 루트). API·health는 `/starter/api/...`, `/starter/health`. dev 포트 5180.
+- 템플릿 묶음은 `templates.json?raw` + `ssr.noExternal`(starter-core·ui)로 서버 번들에 포함. 실행 시 외부 패키지는 `fflate`(^0.8.4)뿐.
+- zip: fflate `zipSync`, deflate 6, Unix 0o100644, 파일 항목만(폴더 항목 없음), DOS 시각은 로컬 `new Date(1980,0,1)`로 시간대 무관 같은 바이트(TZ 3종 시험).
+- 레지스트리 경고 로그: `{"ts","event":"starter.registry","level":"warn","package","reason":"timeout|network|http|invalid-json|invalid-version","status?","fallback":"metadata"}`. 캐시 성공 10분·실패 1분.
+- API의 `orgDb` 쿼리가 없으면 400(기본값 채우기는 화면에서만). 모든 API 응답 `cache-control: no-store`, `nosniff`.
+- **기능 목록 파싱 통일(메인 결정)**: CLI `parseFeatureList`는 중복 제거를 안 했음 → starter-core에 `parseFeatureList`(trim·빈 값 제거·중복 제거, 처음 순서 유지)를 두고 웹·CLI가 함께 쓴다.
+
+### 2단계 보안 점검 반영 결정 (메인, 2026-12-22)
+
+점검 결과 높음 0, 중간 1, 낮음 5. 계약 위반 없음.
+- **M1 → CLI 명령의 name은 큰따옴표** `--name "<name>"` (계약 수정). 작은따옴표는 cmd.exe에서 따옴표가 아니어서 `&`로 명령 주입이 됨(재현됨). name 허용 목록에 `$`·백틱·`\`·`!`·`"`·`%`가 없어 bash·PowerShell·cmd 모두 안전. 허용 목록은 그대로 둔다.
+- **L5 → 빈 기능 목록은 `--features=`** (계약 수정). PowerShell이 `.cmd` 셈에 빈 인자 `''`를 버림. 기능이 있으면 `--features=a,b`로 통일.
+- L1: `cliCommand`는 starter-core의 `NAME_ALLOWED_PATTERN`·`SLUG_PATTERN`·`ORG_DB_PATTERN`·기능 id 패턴으로 다시 검사하고, 화면의 명령은 마지막으로 성공한 미리보기의 요청 값으로만 만든다.
+- L2: `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, `/health` 포함 모든 응답에 nosniff. SvelteKit `csp`(mode auto, default-src self, object-src none, base-uri self, frame-ancestors none)는 화면이 깨지지 않으면 적용.
+- L3: 요청 빈도 제한은 배포 단계(Nginx `limit_req`)에서. 2단계에서는 코드 변경 없음.
+- L4: 레지스트리 토큰이 있으면 `https:` 주소만 허용(아니면 조회 끄고 경고 로그), fetch `redirect: 'error'`.
+- 웹의 `parseFeatureList`도 starter-core 공용 함수로 바꾼다(클라이언트 번들에 zod가 크게 끌려 들어오면 보고).
+- 참고(미수정): 여러 필드 오류가 함께 있으면 issues에 features 항목이 빠지는 starter-core 동작 — 3단계에서 기능이 열릴 때 다시 본다.
+
+- 반영 결과(starter-web, 2026-12-22): M1·L1·L2·L4·L5·공용 parseFeatureList 완료. check 통과, test 44개, build, 헤더 curl, 새 명령 형식으로 웹 zip↔CLI diff(`generatedAt`만 다름). CSP: `default-src 'self'; img-src 'self' data:; object-src 'none'; script-src 'self' +nonce; style-src 'self' +nonce; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`(mode auto, `vite.config.ts`). 레지스트리 경고 이유 코드에 `insecure-url`·`invalid-url`(조회 꺼짐, `lookup:"disabled"`) 추가. 화면은 입력이 바뀌면 새 미리보기가 오기 전까지 zip·CLI 복사 비활성.
+- **zod 클라이언트 번들 수용(메인)**: L1 재검사 패턴이 `schema.ts`에 있어 zod가 클라이언트에 들어감(JS gzip 44.9KB→69.3KB). 사내 도구라 수용. 줄이려면 나중에 starter-core에 zod 없는 `patterns` 모듈을 분리(낮은 우선순위, 남은 문제에 기록).
+
+### 2단계 검증 (2026-12-22)
+
+- 검증 스크립트: `node scripts/verify/stage2.mjs [--skip-build] [--skip-workspace] [--keep]`. 서버는 빈 포트·`HOST=127.0.0.1`, `STARTER_REGISTRY_URL`·`STARTER_AUTH`·`BASE_PATH` 비움.
+- 웹 zip = CLI(웹이 보여 주는 명령 그대로, 셸 없이 spawn): 기본(features 없음), `features=`, 한글 이름, `Sales & Ops (KR)·영업.팀_1` 모두 28개 파일 동일(`generatedAt`만 다름). 준비 중 기능 요청은 웹 400·CLI exit 1. 결정성, 생성 로그 9건 정확, 보안 헤더·CSP, 워크스페이스 check·test 통과.
+- 미확인: 브라우저 UI·CSP 실제 적용, 실제 레지스트리, `STARTER_AUTH=google` 503(앱 단위 시험·보안 점검 curl로만), Docker·Nginx, Linux, 기능이 켜진 조합(3단계에서 stage2.mjs에 케이스 추가 필요).
+- 참고: `file=.wiax/starter.json` 내용은 호출마다 `generatedAt`이 다르다(결함 아님).
+
 ## 남은 문제
 
 - ~~core `DatasetError` 절대 경로 노출~~ → 보안 M3로 수정(2026-12-22): 응답 메시지에 경로·내용·값 없음, 원래 오류는 `error.cause`(`{ path, error }`, 계약 위반은 ZodError). 파일 없음·읽기 실패 503, JSON 깨짐·최상위 비객체 502. `num` 메시지는 값 제외. changeset `dataset-error-no-leak`(core patch).
 - 앱이 `error.cause`를 서버 로그로 남기는 것은 앱 쪽 `handleError`/로깅 몫(3단계 log 기능에서 다룸). `apps/feed`(참조용)는 DatasetError가 아닌 오류 문구를 고정하지 않은 채로 둔다.
 
-- 스타터 웹 자체의 배포 대상(GitLab 인프라의 Docker·Nginx인지)과 CI 연결: 2단계 완료 시 확인.
+- 스타터 웹 자체의 배포 대상(GitLab 인프라의 Docker·Nginx인지)과 CI 연결: 2단계 완료 — 사용자 확인 대기.
+- 스타터 웹 화면의 브라우저 확인(CSP 아래 입력·미리보기·복사): 사용자 확인 대기.
 - 레지스트리 실제 주소: 준비되면 반영.
+- (낮음) 스타터 웹 클라이언트 번들의 zod: starter-core 패턴 상수를 zod 없는 모듈로 분리하면 약 24KB(gzip) 감소.
+- 스타터 웹 요청 빈도 제한(보안 L3): 배포 시 Nginx `limit_req`.

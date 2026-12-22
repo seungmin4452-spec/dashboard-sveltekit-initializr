@@ -42,6 +42,7 @@ export { defaultFeatures, defaultMetadata } from './metadata.ts';
 export { checkRequest, validateMetadata, validateRequest } from './validate.ts';
 export type { RequestCheck } from './validate.ts';
 export { resolveFeatures } from './resolve.ts';
+export { parseFeatureList } from './feature-list.ts';
 export { assertSafeFiles, forbiddenReason, pathProblem } from './safety.ts';
 export { STARTER_RECORD_PATH, TOKENS, comparePaths, generateFiles, replaceTokens } from './generate.ts';
 export type { TokenValues } from './generate.ts';
