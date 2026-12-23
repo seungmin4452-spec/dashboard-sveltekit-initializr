@@ -390,7 +390,7 @@
 
 - 사내 GitLab @wiax 레지스트리가 아직 없음(템플릿 `.npmrc`는 `gitlab.example.com` 자리 주소). 사용자는 개인 PC에서 시험 중.
 - 루트 `pnpm local:packages <앱 폴더> [--remove]`(`scripts/local-packages.mjs`): 패키지 빌드 → `<앱>/vendor/*.tgz` → 앱 `pnpm.overrides`를 `file:./vendor/...`로. `scripts/verify`와 같은 방식. `.npmrc`는 그대로(토큰 없어도 설치됨 확인).
-- 알려진 차이: 템플릿은 core·ui `^0.2.0`을 요구하지만 워크스페이스는 0.1.0(changeset 미적용). overrides가 범위를 무시하므로 시험에는 지장 없음. 실제 배포 때 버전 맞출 것.
+- ~~알려진 차이: 템플릿은 core·ui `^0.2.0`, 워크스페이스는 0.1.0~~ → 2026-12-23 `pnpm version-packages`로 changeset 2개 적용: `@wiax/dashboard-core`·`@wiax/dashboard-ui` **0.2.0**(CHANGELOG 생성). 나머지 기능 패키지는 0.1.0 그대로(템플릿 `^0.1.0`과 일치). 레지스트리 배포(`changeset publish`)는 레지스트리가 생긴 뒤.
 
 ## 남은 문제
 
