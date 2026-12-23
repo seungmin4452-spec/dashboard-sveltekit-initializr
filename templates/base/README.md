@@ -6,6 +6,7 @@
 - 공통 기능: `@wiax/dashboard-core`(데이터셋·계약·API), `@wiax/dashboard-ui`(스타일·형식·컴포넌트)
 - 예시 화면: "실적 KPI" — 데이터셋 `sample`(월별 목표 대비 실적)을 KPI 카드, 추이 그래프(`LinePlot`), 표로 보여 준다. 업무 화면으로 바꿔 쓴다.
 - 팀 규칙(비밀값·데이터·로그·계산 위치): [AGENTS.md](AGENTS.md)
+- herdr + Claude Code로 작업 시작하기: [docs/start-with-herdr.md](docs/start-with-herdr.md)
 
 ## 시작하기
 

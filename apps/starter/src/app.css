@@ -1,0 +1,181 @@
+/*
+ * 대시보드 스타터 전용 전역 스타일.
+ * 색은 CSS 변수 토큰. 라이트/다크는 prefers-color-scheme 기본, <html data-theme> 로 강제.
+ * 외부 글꼴·CDN 없음(CSP default-src 'self').
+ */
+:root {
+  color-scheme: light dark;
+
+  --bg: light-dark(#ffffff, #121418);
+  --bg-soft: light-dark(#f7f7f8, #181b20);
+  --bg-sunken: light-dark(#f1f1f3, #0d0f12);
+  --bg-hover: light-dark(#f3f3f5, #1f232a);
+  --line: light-dark(#e4e4e7, #2a2e36);
+  --line-strong: light-dark(#c6c7cd, #434855);
+  --text: light-dark(#1d2027, #e8e9ec);
+  --muted: light-dark(#5d6470, #9ba2ae);
+
+  /* Svelte 주황: 마크·강조는 #ff3e00, 흰 글자 버튼·작은 글자는 대비(4.5:1)를 맞춘 진한 값 */
+  --brand: #ff3e00;
+  --accent: light-dark(#d93600, #ff7a4d);
+  --accent-bg: light-dark(#d93600, #ff5a26);
+  --accent-bg-hover: light-dark(#b52d00, #ff7a4d);
+  --on-accent: light-dark(#ffffff, #160803);
+  --accent-soft: light-dark(#fff1eb, #2c1810);
+  --accent-line: light-dark(#ffc9b3, #6b2e17);
+
+  --danger: light-dark(#c0281b, #ff8a80);
+  --danger-soft: light-dark(#fdeceb, #2c1614);
+  --danger-line: light-dark(#f5c2bd, #6a2a25);
+  --warn-soft: light-dark(#fff7e6, #29220f);
+  --warn-line: light-dark(#f2d28a, #5c4a1c);
+
+  --rail: light-dark(#1b1e24, #0a0b0e);
+  --shadow: light-dark(0 -4px 16px #1d20270f, 0 -4px 16px #00000066);
+  --shadow-pop: light-dark(0 24px 64px #1d202738, 0 24px 64px #000000a0);
+
+  --radius: 6px;
+  --font: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic',
+    '맑은 고딕', 'Segoe UI', system-ui, sans-serif;
+  --mono: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, 'D2Coding', monospace;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 var(--font);
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+button {
+  cursor: pointer;
+}
+code,
+kbd,
+pre {
+  font-family: var(--mono);
+}
+a {
+  color: var(--accent);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+::selection {
+  background: color-mix(in srgb, var(--brand) 28%, transparent);
+}
+
+/* 공통 버튼 */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+.btn:hover {
+  background: var(--bg-hover);
+}
+.btn.primary {
+  background: var(--accent-bg);
+  border-color: var(--accent-bg);
+  color: var(--on-accent);
+}
+.btn.primary:hover {
+  background: var(--accent-bg-hover);
+  border-color: var(--accent-bg-hover);
+}
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.btn.primary:disabled:hover {
+  background: var(--accent-bg);
+}
+.btn kbd {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.75;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+  border-color: color-mix(in srgb, currentColor 35%, transparent);
+}
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+}
+.icon-btn:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.icon-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
