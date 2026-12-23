@@ -386,6 +386,12 @@
 - herdr 명령·단축키는 herdr 0.9.x 공식 문서 기준. herdr에는 프로젝트별 패널 배치 설정 파일이 확인되지 않아(전역 `config.toml`만) 수동 배치로 안내.
 - `real-templates` 스냅샷 갱신(파일 목록·해시에 새 문서와 README만 바뀜).
 
+### 레지스트리 없이 개인 시험 (사용자 상황, 2026-12-23)
+
+- 사내 GitLab @wiax 레지스트리가 아직 없음(템플릿 `.npmrc`는 `gitlab.example.com` 자리 주소). 사용자는 개인 PC에서 시험 중.
+- 루트 `pnpm local:packages <앱 폴더> [--remove]`(`scripts/local-packages.mjs`): 패키지 빌드 → `<앱>/vendor/*.tgz` → 앱 `pnpm.overrides`를 `file:./vendor/...`로. `scripts/verify`와 같은 방식. `.npmrc`는 그대로(토큰 없어도 설치됨 확인).
+- 알려진 차이: 템플릿은 core·ui `^0.2.0`을 요구하지만 워크스페이스는 0.1.0(changeset 미적용). overrides가 범위를 무시하므로 시험에는 지장 없음. 실제 배포 때 버전 맞출 것.
+
 ## 남은 문제
 
 - ~~core `DatasetError` 절대 경로 노출~~ → 보안 M3로 수정(2026-12-22): 응답 메시지에 경로·내용·값 없음, 원래 오류는 `error.cause`(`{ path, error }`, 계약 위반은 ZodError). 파일 없음·읽기 실패 503, JSON 깨짐·최상위 비객체 502. `num` 메시지는 값 제외. changeset `dataset-error-no-leak`(core patch).

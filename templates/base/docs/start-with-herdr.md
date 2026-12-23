@@ -84,6 +84,8 @@ herdr
 
 `NPM_TOKEN`은 그 패널의 셸에만 있다. 새 패널에서 `pnpm install`을 다시 할 때는 그 패널에도 넣는다.
 
+> **사내 레지스트리가 아직 없을 때(개인 시험)**: 대시보드 스타터 저장소에서 `pnpm local:packages <이 앱 폴더>`를 실행하면 `@wiax` 패키지가 이 앱의 `vendor/`에 들어가고 `package.json`에 `pnpm.overrides`가 붙는다. 그러면 토큰 없이 `pnpm install`이 된다. 레지스트리가 생기면 `pnpm local:packages <이 앱 폴더> --remove`로 걷어 내고, `vendor/`와 overrides는 GitLab에 올리지 않는다.
+
 ## 5. 첫 업무: 예시 화면을 우리 업무로 바꾸기
 
 생성된 앱에는 예시 화면 "실적 KPI"(데이터셋 `sample`)가 들어 있다. Claude Code는 저장소의 `CLAUDE.md`(= `AGENTS.md`) 규칙을 자동으로 읽는다. 처음 요청은 이렇게 시작하면 된다.
