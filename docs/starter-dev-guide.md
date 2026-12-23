@@ -29,7 +29,7 @@
 - Next.js, Spring 같은 다른 프레임워크 선택지
 - GitLab 저장소 생성이나 웹훅 등록 자동화 (지금은 dicconnex 화면에서 직접 함)
 - HTML 시안을 읽어 화면을 자동 생성하는 기능
-- 이미 만들어진 부서 앱을 자동으로 업그레이드하는 도구 (기록만 남기고 도구는 나중에)
+- ~~이미 만들어진 부서 앱을 자동으로 업그레이드하는 도구~~ → 4단계 4-4로 옮김(스타터 릴리스가 두 개 이상 나간 뒤 시작)
 
 ## 2. 출발점 (현재 상태)
 
@@ -69,6 +69,10 @@ dashboard-starter/
   apps/
     feed/                 사료영업 앱 (기존)
     starter/              대시보드 스타터 웹 서비스 (2단계)
+  plugins/
+    wiax-dashboard/       Claude Code 플러그인: 부서 앱용 스킬 (4단계)
+  .claude-plugin/
+    marketplace.json      이 저장소를 플러그인 마켓플레이스로 등록 (4단계)
 ```
 
 ## 4. 단계별 작업
@@ -225,6 +229,8 @@ SvelteKit + adapter-node. 기존 부서 앱과 같은 Docker·Nginx·GitLab CI �
 
 패키지가 준비되는 순서대로 `available: true`로 연다. **패키지 없이 조각에 코드를 직접 넣지 않는다.**
 
+**조각은 새 파일만 더한다(base 파일 덮어쓰기 금지).** 이미 만들어진 앱에 나중에 기능을 붙이는 `create-dashboard add`(4단계)가 같은 조각을 그대로 쓰기 위해서다. base는 확장 지점을 미리 둔다: 서버·클라이언트 hooks 폴더, 메뉴 폴더, CI는 `.gitlab-ci.yml`이 `.gitlab/ci/*.yml`을 `include`하고 기능이 쓸 단계(예: `migrate`, `deploy`)를 미리 선언한다. `package.json`(의존성·scripts), `.env.example`, README는 덮어쓰기가 아니라 생성기가 병합한다.
+
 | 기능 | 필요한 패키지 | 조각이 넣는 것 |
 |---|---|---|
 | `log` | `@wiax/dashboard-log` | 팀 로그 표준 연결: `logs/`, 날짜별 파일, 14일 보관, `CHAT_WEBHOOK_URL`, 10분 중복 알림 억제. hooks와 클라이언트 오류 수집 라우트 |
@@ -233,6 +239,27 @@ SvelteKit + adapter-node. 기존 부서 앱과 같은 Docker·Nginx·GitLab CI �
 | `crud` (requires `auth`, `db`) | 위 둘 | superforms 예시 폼 1개, 트랜잭션·버전 확인·감사 기록 예시, 저장 후 `invalidate` |
 | `grid` | (외부: TanStack Table) | 예시 표 컴포넌트 |
 | `batch-bigquery`, `batch-sheets` | `@wiax/dashboard-db` | `batch/` 뼈대: 추출 → 검증(같은 Zod 계약) → staging COPY → mart 교체 → 기록·알림 |
+
+### 4단계: Claude 스킬 · CLI 확장
+
+세부 설계: `docs/skill-design.md`. 웹 서비스(`apps/starter`)는 그대로 두고, 같은 `@wiax/starter-core`를 쓰는 CLI 확장과 Claude Code 스킬을 더한다. **같은 입력이면 웹 zip, CLI 결과, 스킬 결과가 같다**(`generatedAt` 제외).
+
+원칙
+- 파일 생성·변경은 CLI만 한다. 스킬은 인터뷰, 명령 조립, 실행 결과 확인, 충돌 해결만 맡는다.
+- 기능 목록·`available`·`requires`는 스킬에 적지 않고 항상 `create-dashboard metadata --json`에서 받는다.
+- 실행 전 요약을 보여 주고 승인 받는다. 완료는 명령 결과(install·check·test·build)로만 말한다.
+- git 초기화·첫 커밋은 매번 묻는다(기본 "예"). push·원격 등록·MR 생성·`--force`는 사용자 승인 후에만.
+
+| 단계 | 내용 | 시작 조건 |
+|---|---|---|
+| 4-1 | CLI 확장: `--json`, `metadata --json`, `--dry-run`, `add <id>`, 종료 코드(0 성공 / 1 입력 오류 / 2 충돌 / 3 환경 문제) | 3단계와 스타터 CI(5장)가 검증을 통과한 뒤 |
+| 4-2 | `plugins/wiax-dashboard` 플러그인(`dashboard-new`, `dashboard-add`), 루트 `.claude-plugin/marketplace.json` | 4-1 완료 |
+| 4-3 | 스킬 평가(시나리오), 웹·CLI·스킬 결과 동일성 검증, 스타터 웹의 "Claude Code에서 계속하기" 안내 | 4-2 완료 |
+| 4-4 | `upgrade --plan`/`--apply`(기록된 요청으로 옛·새 결과를 다시 만들어 3방향 병합)와 `dashboard-upgrade` | 스타터 릴리스가 두 개 이상 나간 뒤 |
+
+- `add <id>`: 조각 파일이 앱에 없으면 쓰고, 같은 내용이면 건너뛰고, 다른 내용이면 덮어쓰지 않고 종료 코드 2. `package.json`·`.env.example`·README 병합, `.wiax/starter.json` 갱신.
+- 플러그인에는 템플릿·메타데이터를 넣지 않는다. CLI는 `pnpm dlx @wiax/create-dashboard@<범위>`로 실행하고, 플러그인 버전 하나가 CLI 마이너(0.x 동안) 하나와 짝이다.
+- 스킬은 `.env`·서비스 계정 JSON·토큰·웹훅 주소를 열거나 만들지 않는다. 환경 변수는 존재 여부만 확인한다.
 
 ## 5. 검증 (스타터 자체 CI)
 
@@ -262,6 +289,7 @@ SvelteKit + adapter-node. 기존 부서 앱과 같은 Docker·Nginx·GitLab CI �
 - [ ] `pnpm create @wiax/dashboard`로 만든 앱이 바로 실행된다
 - [ ] 스타터 웹에서 미리보기, zip 받기, 공유 링크가 동작한다
 - [ ] 웹 zip과 CLI 결과가 같다
+- [ ] (4단계) 스킬로 만든 앱이 같은 입력의 CLI 결과와 같고, `create-dashboard add`로 기존 앱에 기능을 붙여도 install·check·build·test가 통과한다
 - [ ] 스타터 CI의 생성 행렬이 모두 통과한다
 - [ ] 두 번째 부서 대시보드를 스타터로 만들어 배포까지 해 본다. 그 과정에서 나온 불편 사항을 템플릿과 패키지에 반영한다
 
