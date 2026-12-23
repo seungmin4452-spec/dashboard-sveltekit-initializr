@@ -368,6 +368,24 @@
 - GitHub 첫 실행(2026-12-23, `bef0bcb`): workspace 59초, generate 8개 각 40~60초(병렬), verify 61초, full 143초(60/60, Postgres·Docker 이미지), result success. 전체 약 2분 30초.
 - 위험: `stage3.mjs`의 YAML 점검이 간접 의존 `yaml`에 기댐, `pnpm/action-setup@v6` 후속 액션 안내.
 
+### git 작업 방식 변경 (사용자 결정, 2026-12-23)
+
+- `main`에 branch ruleset(필수 상태 검사 `Starter CI result`) 적용 → **이후 `main` 직접 push 금지. 단계마다 브랜치(`stage/<단계>` 등)에 커밋·push → PR → CI 통과 후 병합.** push·PR 생성·병합은 기존처럼 사용자 확인 후.
+
+### 스타터 화면 재디자인 (사용자 결정, 2026-12-23, 브랜치 `ui/starter-redesign`)
+
+- start.spring.io 구성(왼쪽 프로젝트·메타데이터 / 오른쪽 기능 + "기능 추가… Ctrl+B" 모달 / 하단 고정 바 "생성 Ctrl+Enter"·"공유…")에 Svelte 주황(`#ff3e00`)·다크 모드.
+- 로고: Svelte 느낌의 독자 마크(`apps/starter/src/lib/components/Logo.svelte`, `static/favicon.svg`). Svelte 로고 복제 아님.
+- **파일 미리보기(트리·내용 보기) 화면 제거**(사용자 요청). `/api/preview` API는 유지하고 화면은 입력 검증·자동 기능 판단용으로만 호출. `src/lib/tree.ts`는 미사용으로 남김.
+- 지시서 2단계 "스타일은 `@wiax/dashboard-ui`"에서 벗어남: 스타터 화면은 앱 전용 `src/app.css`(색 토큰) 사용. 부서 앱 템플릿은 그대로 `@wiax/dashboard-ui`.
+- 테마 첫 페인트는 CSP(`script-src 'self'`) 때문에 `static/theme.js`(같은 출처 파일)로 적용.
+
+### herdr 작업 안내 문서 (사용자 요청, 2026-12-23)
+
+- `templates/base/docs/start-with-herdr.md` 추가(생성 앱에 포함, README 첫머리에서 링크): 받기 → `herdr` 시작 → 패널 3개(claude / pnpm dev / check·test) → 첫 업무(sample 데이터셋 교체) → MR → detach·재접속 → 단축키 → Windows 주의 → 비밀값 규칙.
+- herdr 명령·단축키는 herdr 0.9.x 공식 문서 기준. herdr에는 프로젝트별 패널 배치 설정 파일이 확인되지 않아(전역 `config.toml`만) 수동 배치로 안내.
+- `real-templates` 스냅샷 갱신(파일 목록·해시에 새 문서와 README만 바뀜).
+
 ## 남은 문제
 
 - ~~core `DatasetError` 절대 경로 노출~~ → 보안 M3로 수정(2026-12-22): 응답 메시지에 경로·내용·값 없음, 원래 오류는 `error.cause`(`{ path, error }`, 계약 위반은 ZodError). 파일 없음·읽기 실패 503, JSON 깨짐·최상위 비객체 502. `num` 메시지는 값 제외. changeset `dataset-error-no-leak`(core patch).

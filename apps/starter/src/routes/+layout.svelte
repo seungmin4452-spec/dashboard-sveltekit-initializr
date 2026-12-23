@@ -1,5 +1,5 @@
 <script lang="ts">
-  import '@wiax/dashboard-ui/styles.css';
+  import '../app.css';
 
   let { children } = $props();
 </script>
