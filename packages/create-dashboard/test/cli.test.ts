@@ -104,7 +104,12 @@ describe('인자형 (--yes)', () => {
   });
 
   it('준비 중·알 수 없는 기능은 거부하고 아무것도 쓰지 않는다', async () => {
-    expect(await run(['feed', '--name', '사료', '--features', 'auth', '--yes'], io())).toBe(1);
+    // 기본 메타데이터는 모든 기능이 열려 있으므로 하나를 준비 중으로 바꾼 사본으로 확인한다
+    const closed: StarterMetadata = {
+      ...defaultMetadata,
+      features: defaultMetadata.features.map((f) => (f.id === 'batch-sheets' ? { ...f, available: false } : f)),
+    };
+    expect(await run(['feed', '--name', '사료', '--features', 'batch-sheets', '--yes'], io({ metadata: closed }))).toBe(1);
     expect(err.join('\n')).toContain('준비 중');
     expect(await run(['feed', '--name', '사료', '--features', 'nope', '--yes'], io())).toBe(1);
     expect(err.join('\n')).toContain('알 수 없는 기능');
@@ -241,7 +246,7 @@ describe('질문형', () => {
       '대시보드 이름 (예: 사료영업본부)|',
       '슬러그 (경로·패키지 이름, 영문 소문자·숫자·-)|feed-sales',
       '조직 DB 이름 (영문 소문자·숫자·_)|feed_sales',
-      '기능|extra|extra',
+      '기능|extra|log,auth,db,crud,grid,batch-bigquery,batch-sheets,extra',
     ]);
     expect(JSON.parse(read('feed-sales', '.wiax', 'starter.json')).request).toEqual({
       name: '사료영업본부',
@@ -261,7 +266,8 @@ describe('질문형', () => {
         return [];
       },
     };
-    expect(await run(['feed'], io({ prompter }))).toBe(0);
+    const noneAvailable = { ...defaultMetadata, features: defaultMetadata.features.map((f) => ({ ...f, available: false })) };
+    expect(await run(['feed'], io({ prompter, metadata: noneAvailable }))).toBe(0);
     expect(multiselectCalled).toBe(false);
   });
 });

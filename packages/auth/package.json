@@ -1,0 +1,61 @@
+{
+  "name": "@wiax/dashboard-auth",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "회사 Google Workspace 로그인(OAuth 직접 연동: PKCE·state·nonce, ID 토큰 검증), 세션(토큰 해시 저장), 역할(user·admin), SvelteKit hooks. 저장소 주입식(Postgres·메모리) (서버 전용)",
+  "license": "UNLICENSED",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./postgres": {
+      "types": "./dist/postgres.d.ts",
+      "import": "./dist/postgres.js",
+      "default": "./dist/postgres.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "prepack": "pnpm run build",
+    "check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "publishConfig": {
+    "registry": "https://gitlab.example.com/api/v4/projects/0/packages/npm/"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "jose": "^6.3.1"
+  },
+  "peerDependencies": {
+    "@sveltejs/kit": "^3.0.0",
+    "drizzle-orm": "^0.45.4"
+  },
+  "peerDependenciesMeta": {
+    "@sveltejs/kit": {
+      "optional": true
+    },
+    "drizzle-orm": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@sveltejs/kit": "^3.6.0",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "@wiax/dashboard-db": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

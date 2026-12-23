@@ -120,9 +120,52 @@ export const starterMetadataSchema = z
 
 const envKeySchema = z.string().regex(/^[A-Z][A-Z0-9_]*$/, { message: '환경 변수 키는 대문자·숫자·_만 씁니다.' });
 
+/**
+ * feature.json `scripts`의 키(npm 스크립트 이름). 영문·숫자로 시작하고 영문·숫자·`: . _ -`만, 64자 이하.
+ * 예: `db:migrate`, `batch:run`, `test.unit`. 객체 예약 키(`constructor` 등)는 거부.
+ */
+export const SCRIPT_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$/;
+
+/**
+ * npm이 `install`·`pack`·`publish` 때 저절로 실행하는 수명 주기 스크립트 이름. 조각이 더하면 설치만으로 명령이 돈다.
+ * 여기에 더해 `pre`·`post`로 시작하는 모든 이름(대소문자 무시)도 거부한다(`isReservedScriptName`).
+ */
+export const RESERVED_SCRIPT_NAMES: readonly string[] = [
+  'preinstall', 'install', 'postinstall', 'prepublish', 'preprepare', 'prepare', 'postprepare',
+  'prepack', 'postpack', 'dependencies',
+];
+
+/** 조각 scripts 키로 쓸 수 없는 이름인지(수명 주기 키, `pre*`·`post*`, 객체 예약 키). 대소문자 무시. */
+export function isReservedScriptName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return (
+    RESERVED_SCRIPT_NAMES.includes(lower) ||
+    lower.startsWith('pre') ||
+    lower.startsWith('post') ||
+    RESERVED_OBJECT_KEYS.includes(name)
+  );
+}
+
+export const scriptNameSchema = z
+  .string()
+  .regex(SCRIPT_NAME_PATTERN, { message: '스크립트 이름은 영문·숫자로 시작하고 영문·숫자·: . _ -만 씁니다 (64자 이하).' })
+  .refine((v) => !isReservedScriptName(v), {
+    message: '스크립트 이름으로 쓸 수 없는 이름입니다(npm 수명 주기 키, pre·post로 시작하는 이름, 객체 예약 키).',
+  });
+
+/** 스크립트 명령: 공백만 있는 값 금지, 줄바꿈 금지, 그 밖의 제어 문자도 금지(탭 제외), 1000자 이하. */
+export const scriptCommandSchema = z
+  .string()
+  .max(1000, { message: '스크립트 명령은 1000자 이하여야 합니다.' })
+  .refine((v) => v.trim().length > 0, { message: '스크립트 명령이 비어 있습니다.' })
+  .refine((v) => !/[\r\n\u2028\u2029\u0085]/.test(v), { message: '스크립트 명령은 한 줄이어야 합니다.' })
+  // eslint-disable-next-line no-control-regex
+  .refine((v) => !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(v), { message: '스크립트 명령에 제어 문자를 쓸 수 없습니다.' });
+
 export const featureManifestSchema = z.strictObject({
   dependencies: packageMapSchema.optional(),
   devDependencies: packageMapSchema.optional(),
+  scripts: z.record(scriptNameSchema, scriptCommandSchema).optional(),
   env: z
     .array(
       z.strictObject({

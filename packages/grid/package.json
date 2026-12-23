@@ -1,0 +1,54 @@
+{
+  "name": "@wiax/dashboard-grid",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "대시보드 표 컴포넌트: TanStack Table(Svelte 5) 기반 정렬·검색·페이지 나누기·숫자 형식·빈 상태",
+  "license": "UNLICENSED",
+  "sideEffects": false,
+  "exports": {
+    "./grid": {
+      "types": "./dist/grid.d.ts",
+      "import": "./dist/grid.js"
+    },
+    "./*.svelte": {
+      "types": "./dist/*.svelte.d.ts",
+      "svelte": "./dist/*.svelte",
+      "default": "./dist/*.svelte"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*",
+    "!dist/**/*.spec.*"
+  ],
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && svelte-package -i src -o dist --tsconfig ./tsconfig.build.json",
+    "prepack": "pnpm run build",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run"
+  },
+  "publishConfig": {
+    "registry": "https://gitlab.example.com/api/v4/projects/0/packages/npm/"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "peerDependencies": {
+    "svelte": "^5.0.0"
+  },
+  "dependencies": {
+    "@tanstack/svelte-table": "9.3.7",
+    "@tanstack/table-core": "9.3.7"
+  },
+  "devDependencies": {
+    "@sveltejs/package": "^3.0.3",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "happy-dom": "^21.0.4",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}

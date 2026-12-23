@@ -90,6 +90,30 @@ describe('loadTemplates', () => {
     expect(() => loadTemplates(tree({ 'base/a': '', 'features/x/feature.json': '{oops' }))).toThrow(StarterGenerateError);
   });
 
+  it('조각이 base 경로(대소문자 무시)·병합 파일에 쓰면 읽는 시점에 invalid-template (빌드 때 일찍 실패)', () => {
+    const files = (extra: Record<string, string>) => ({
+      'base/package.json': '{}',
+      'base/.gitlab-ci.yml': 'x',
+      'base/src/hooks.server.ts': 'x',
+      'features/alpha/feature.json': '{}',
+      'features/alpha/files/.gitlab/ci/alpha.yml': 'x',
+      ...extra,
+    });
+    expect(loadTemplates(tree(files({}))).features.alpha?.files.map((f) => f.path)).toEqual(['.gitlab/ci/alpha.yml']);
+    for (const rel of ['.gitlab-ci.yml', 'src/hooks.server.ts', 'SRC/Hooks.server.ts', 'README.md', '.env.example', 'package.json']) {
+      let err: unknown;
+      try {
+        loadTemplates(tree(files({ 'features/zeta/feature.json': '{}', [`features/zeta/files/${rel}`]: 'y' })));
+      } catch (e) {
+        err = e;
+      }
+      expect(err, rel).toBeInstanceOf(StarterGenerateError);
+      expect((err as StarterGenerateError).code).toBe('invalid-template');
+      expect((err as StarterGenerateError).summary).not.toContain(rel);
+      expect((err as StarterGenerateError).details[0]).toContain(`zeta: ${rel}`);
+    }
+  });
+
   it('픽스처를 경로순으로 읽는다', () => {
     const set = loadTemplates(FIXTURE_DIR);
     expect(set.base.map((f) => f.path)).toEqual([
@@ -145,6 +169,56 @@ describe('템플릿 묶음', () => {
         parseTemplateBundle({ format: 1, base: [], features: { x: { manifest: {}, files: [{ path, text: '' }] } } }),
       ).toThrow(StarterGenerateError);
     }
+  });
+
+  it('읽는 시점에 조각의 base 덮어쓰기 검사 (켜지지 않은 조각도)', () => {
+    const bundle = (path: string) => ({
+      format: 1,
+      base: [{ path: 'package.json', text: '{}' }, { path: '.gitlab-ci.yml', text: 'x' }],
+      features: { db: { manifest: {}, files: [{ path, text: 'y' }] } },
+    });
+    expect(parseTemplateBundle(bundle('.gitlab/ci/db.yml')).features.db?.files.map((f) => f.path)).toEqual(['.gitlab/ci/db.yml']);
+    for (const path of ['.gitlab-ci.yml', '.GITLAB-CI.YML', 'README.md', '.wiax/starter.json']) {
+      expect(() => parseTemplateBundle(bundle(path)), path).toThrow(
+        expect.objectContaining({ code: 'invalid-template', details: [expect.stringContaining(`db: ${path}`)] }),
+      );
+    }
+  });
+
+  it('읽는 시점에 조각 경로 규칙 검사: ASCII·~숫자·파일↔폴더 충돌 (3단계 보안 L2)', () => {
+    const bundle = (path: string) => ({
+      format: 1,
+      base: [{ path: 'package.json', text: '{}' }, { path: 'src/lib/extensions.ts', text: 'x' }],
+      features: { db: { manifest: {}, files: [{ path, text: 'y' }] } },
+    });
+    expect(() => parseTemplateBundle(bundle('src/lib/server/db/index.ts'))).not.toThrow();
+    for (const path of ['src/lib/extensions.ts/evil.ts', 'src', 'src/lib', 'src/APP~1.HTM', 'src/한글.ts', 'src/a b.ts']) {
+      expect(() => parseTemplateBundle(bundle(path)), path).toThrow(
+        expect.objectContaining({ code: 'invalid-template', details: [expect.stringContaining(`db: ${JSON.stringify(path)}`)] }),
+      );
+    }
+    // base 경로 자체는 지금 규칙(pathProblem)만: 한글 base 파일은 묶음 검사에서 막지 않는다.
+    expect(() => parseTemplateBundle({ format: 1, base: [{ path: 'docs/안내.md', text: '' }], features: {} })).not.toThrow();
+  });
+
+  it('loadTemplates도 조각 경로 규칙을 본다', () => {
+    const root = tree({
+      'base/package.json': '{}',
+      'base/src/lib/extensions.ts': 'x',
+      'features/zeta/feature.json': '{}',
+      'features/zeta/files/src/lib/extensions.ts/evil.ts': 'y',
+    });
+    expect(() => loadTemplates(root)).toThrow(expect.objectContaining({ code: 'invalid-template' }));
+  });
+
+  it('feature.json scripts의 npm 수명 주기 키·pre*·post* 거부 (3단계 보안 L3)', () => {
+    const withScripts = (scripts: Record<string, string>) => ({ format: 1, base: [], features: { ok: { manifest: { scripts }, files: [] } } });
+    for (const key of ['preinstall', 'install', 'postinstall', 'prepare', 'prepack', 'postpack', 'dependencies', 'pretest', 'postdev']) {
+      expect(() => parseTemplateBundle(withScripts({ [key]: 'echo' })), key).toThrow(
+        expect.objectContaining({ code: 'invalid-template' }),
+      );
+    }
+    expect(() => parseTemplateBundle(withScripts({ 'db:migrate': 'wiax-db-migrate', 'batch:run': 'node build' }))).not.toThrow();
   });
 
   it('기능 id 형식과 feature.json 내용 검사 (L5)', () => {

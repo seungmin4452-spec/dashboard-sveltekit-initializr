@@ -1,4 +1,5 @@
 // 2단계 독립 검증. 사용: node scripts/verify/stage2.mjs [--skip-build] [--skip-workspace] [--keep]
+// (3단계 이후) 모든 기능이 열려 "준비 중 기능" 시험은 존재하지 않는 기능 id(nofeature)로 대체했다.
 // 빌드된 스타터 웹(node build)을 띄워 API·zip·보안 헤더·생성 로그를 확인하고,
 // 웹 zip 과 빌드된 CLI 결과를 파일 단위로 비교한다(완료 기준). 임시 폴더는 시스템 임시 폴더만 쓴다.
 import { spawn, spawnSync } from 'node:child_process';
@@ -197,8 +198,8 @@ async function main() {
       rec(`API ${route} ${label}: 400 {error,issues}`, r.status === 400 && /^application\/json/.test(ct(r)) && typeof r.json?.error === 'string' && Array.isArray(r.json?.issues) && r.json.issues.length > 0, `${r.status} ${r.text.slice(0, 120)}`);
     }
   }
-  const unavail = await http('/api/preview' + qs({ ...baseQ, features: 'auth' }));
-  rec('API 준비 중 기능(auth) 요청: 400 {error,issues}', unavail.status === 400 && Array.isArray(unavail.json?.issues), `${unavail.status}`);
+  const unavail = await http('/api/preview' + qs({ ...baseQ, features: 'nofeature' }));
+  rec('API 없는 기능(nofeature) 요청: 400 {error,issues}', unavail.status === 400 && Array.isArray(unavail.json?.issues), `${unavail.status}`);
   const noLeak = badCases.length && (await http('/api/preview' + qs({ ...baseQ, slug: 'admin', features: '' })));
   rec('API 오류 본문에 서버 경로 없음', !/[A-Za-z]:\\|\/Users\/|node_modules|\bat .*\(/.test(noLeak.text), noLeak.text.slice(0, 80));
 
@@ -307,14 +308,14 @@ async function main() {
   }
   {
     // (e) 준비 중 기능: 웹 400, CLI 비정상 종료·아무것도 쓰지 않음
-    const q = { name: '사료 KPI', slug: 'feed-kpi', orgDb: 'feed_kpi', features: ' auth , auth ' };
+    const q = { name: '사료 KPI', slug: 'feed-kpi', orgDb: 'feed_kpi', features: ' nofeature , nofeature ' };
     const web = await zipGet(q);
     const webPv = await http('/api/preview' + qs(q));
-    rec('(e) features=" auth , auth ": 웹 zip 400 {error,issues}', web.status === 400 && Array.isArray(web.json?.issues), `${web.status} ${web.text.slice(0, 100)}`);
-    rec('(e) features=" auth , auth ": 웹 preview 400', webPv.status === 400, String(webPv.status));
+    rec('(e) features=" nofeature , nofeature ": 웹 zip 400 {error,issues}', web.status === 400 && Array.isArray(web.json?.issues), `${web.status} ${web.text.slice(0, 100)}`);
+    rec('(e) features=" nofeature , nofeature ": 웹 preview 400', webPv.status === 400, String(webPv.status));
     const cwd = path.join(tmp, 'cli-e');
     fs.mkdirSync(cwd);
-    const cmd = cmdFor(q, ['auth']);
+    const cmd = cmdFor(q, ['nofeature']);
     const r = spawnSync(process.execPath, [cliBin, ...tokenize(cmd).slice(3)], { cwd, encoding: 'utf8' });
     rec('(e) CLI: 비정상 종료, 폴더 안 만듦', r.status !== 0 && r.status !== null && fs.readdirSync(cwd).length === 0, `exit ${r.status} ${(r.stderr || '').trim().slice(0, 100)}`);
     // 공백·중복이 있는 기능 목록 정규화: features=,, (빈 항목만) 는 기능 없음과 같아야 한다
@@ -357,7 +358,7 @@ async function main() {
     rec('log: 키가 정확히 {ts,event,slug,features}', gen.length > 0 && keyOk, gen[0] ? JSON.stringify(gen[0]) : '줄 없음');
     const leaked = names.filter((n) => serverOut.includes(n) || serverErr.includes(n));
     rec('log: 서버 stdout/stderr 에 이름·IP 없음', leaked.length === 0 && !serverOut.split(/\r?\n/).some((l) => l.includes('starter.generate') && /\d+\.\d+\.\d+\.\d+|::1/.test(l)), leaked.join(','));
-    rec('log: 400 요청과 preview 는 기록하지 않음', gen.every((g) => ['feed-kpi', 'empty-feat', 'feed-sales', 'sales-ops'].includes(g.slug)) && !gen.some((g) => g.features.includes('auth')));
+    rec('log: 400 요청과 preview 는 기록하지 않음', gen.every((g) => ['feed-kpi', 'empty-feat', 'feed-sales', 'sales-ops'].includes(g.slug)) && !gen.some((g) => g.features.includes('nofeature')));
     rec('server: stderr 에 오류 없음', serverErr.trim() === '', serverErr.trim().slice(0, 200));
   }
 }

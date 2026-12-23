@@ -34,7 +34,7 @@
     | { kind: 'error'; path: string; error: string };
   type Field = 'name' | 'slug' | 'orgDb';
 
-  let { data } = $props();
+  let { data, form } = $props();
 
   // 링크로 연 첫 값만 쓴다(이후에는 화면의 선택이 기준)
   // svelte-ignore state_referenced_locally
@@ -266,7 +266,18 @@
       <h1>대시보드 스타터</h1>
       <p class="lead">부서 대시보드 프로젝트를 만듭니다. 이름과 기능을 고르면 생성될 파일을 바로 보여 줍니다.</p>
     </div>
-    <small class="version">스타터 {meta.starterVersion}</small>
+    <div class="side">
+      <small class="version">스타터 {meta.starterVersion}</small>
+      {#if data.user}
+        <form class="account" method="POST" action="?/logout" aria-label="로그인한 계정">
+          <span class="who" title={data.user.email}>{data.user.name ?? data.user.email}</span>
+          <button type="submit">로그아웃</button>
+        </form>
+      {/if}
+    </div>
+    {#if form?.logoutFailed}
+      <p role="alert" class="logout-failed">로그아웃하지 못했습니다. 잠시 뒤 다시 시도하세요.</p>
+    {/if}
   </header>
 
   <div class="layout">
@@ -488,6 +499,36 @@
     padding: 16px 0 4px;
     align-items: flex-end;
     flex-wrap: wrap;
+  }
+  .side {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-left: auto;
+  }
+  .account {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .who {
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .account button {
+    padding: 4px 10px;
+    border: 1px solid #d0d5dd;
+    border-radius: 6px;
+    background: white;
+    cursor: pointer;
+  }
+  .logout-failed {
+    flex-basis: 100%;
+    color: #b42318;
   }
   .lead {
     color: var(--muted);

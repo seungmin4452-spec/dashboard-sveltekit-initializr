@@ -1,0 +1,48 @@
+{
+  "name": "@wiax/dashboard-log",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "팀 로그 표준: 날짜별 로그 파일(14일 보관), Chat 웹훅 오류 알림(10분 중복 억제), SvelteKit hooks·클라이언트 오류 수집",
+  "license": "UNLICENSED",
+  "sideEffects": false,
+  "exports": {
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "prepack": "pnpm run build",
+    "check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "publishConfig": {
+    "registry": "https://gitlab.example.com/api/v4/projects/0/packages/npm/"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "peerDependencies": {
+    "@sveltejs/kit": "^3.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@sveltejs/kit": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@sveltejs/kit": "^3.6.0",
+    "@types/node": "^22.20.8",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

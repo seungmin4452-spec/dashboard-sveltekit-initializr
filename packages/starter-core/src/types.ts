@@ -49,6 +49,8 @@ export interface GeneratedFile {
 export interface FeatureManifest {
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
+  /** package.json `scripts`에 병합. 같은 키가 다른 값이면 생성 오류(dependency-conflict). */
+  scripts?: Record<string, string>;
   env?: { key: string; description: string }[];
   readme?: string;
 }

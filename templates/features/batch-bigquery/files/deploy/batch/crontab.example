@@ -1,0 +1,15 @@
+# 배치 cron 예시 — 배치 서버에서 `crontab -e` 로 넣는다. 시각은 서버 시간대 기준.
+#
+# - 같은 잠금 이름(기본: mart 테이블)의 작업이 아직 돌고 있으면 새 실행은 기다리지 않고 건너뛴다(종료 코드 2, 로그·알림).
+# - 출력은 JSON 한 줄씩이다. 아래는 syslog(logger)로 보낸다. 서버의 로그 수집 방식에 맞게 바꾼다.
+# - DASHBOARD_IMAGE · BATCH_ENV_FILE · GCP_SA_FILE 은 compose.yml 이 읽는다. 배포 때 이미지 태그를 바꾸면 여기도 함께 바꾼다.
+SHELL=/bin/sh
+DASHBOARD_IMAGE=registry.example.com/group/__DASH_SLUG__-dashboard:main
+BATCH_ENV_FILE=/etc/__DASH_SLUG__-dashboard/batch.env
+GCP_SA_FILE=/etc/__DASH_SLUG__-dashboard/gcp-service-account.json
+
+# 매일 06:10 모든 작업
+10 6 * * * cd /srv/__DASH_SLUG__-dashboard && docker compose -f deploy/batch/compose.yml run --rm batch 2>&1 | logger -t __DASH_SLUG__-batch
+
+# 작업 하나만 매시 15분 (예)
+# 15 * * * * cd /srv/__DASH_SLUG__-dashboard && docker compose -f deploy/batch/compose.yml run --rm batch <작업 이름> 2>&1 | logger -t __DASH_SLUG__-batch

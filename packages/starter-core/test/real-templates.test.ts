@@ -7,10 +7,10 @@
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { generateFiles } from '../src/generate.ts';
+import { featurePathProblems, generateFiles } from '../src/generate.ts';
 import { loadTemplates } from '../src/loader.ts';
 import { defaultMetadata } from '../src/metadata.ts';
-import { assertSafeFiles } from '../src/safety.ts';
+import { assertSafeFiles, forbiddenReason } from '../src/safety.ts';
 import type { GeneratedFile, StarterRequest } from '../src/types.ts';
 import { STARTER_VERSION } from '../src/version.ts';
 import { text } from './helpers.ts';
@@ -93,5 +93,47 @@ describe('실제 템플릿 (기본 메타데이터, 기능 없음)', () => {
       );
     expect(gen(NOW)).toEqual(files);
     expect(strip(gen(new Date('2030-01-01T00:00:00Z')))).toEqual(strip(files));
+  });
+});
+
+describe('실제 템플릿: 기능 조각은 새 파일만 더한다', () => {
+  const templates = loadTemplates(TEMPLATES_DIR);
+  const available = defaultMetadata.features.filter((f) => f.available && Object.hasOwn(templates.features, f.id));
+  const baseText = (path: string) => {
+    const f = templates.base.find((x) => x.path === path);
+    if (!f || typeof f.content !== 'string') throw new Error(`no base ${path}`);
+    return f.content;
+  };
+
+  it('켜진 기능 하나씩, 모두 함께 생성해도 오류가 없다', () => {
+    for (const f of available) {
+      expect(() => generateFiles({ ...request, features: [f.id] }, defaultMetadata, templates, NOW), f.id).not.toThrow();
+    }
+    expect(() =>
+      generateFiles({ ...request, features: available.map((f) => f.id) }, defaultMetadata, templates, NOW),
+    ).not.toThrow();
+  });
+
+  it('조각 경로 규칙(3단계 보안 L2)·base 경로 ASCII·drizzle SQL에 데이터 문장 없음', () => {
+    for (const [id, f] of Object.entries(templates.features)) {
+      expect(featurePathProblems(templates.base, [{ id, files: f.files }]), id).toEqual([]);
+    }
+    expect(templates.base.filter((f) => !/^[\x20-\x7e]+$/.test(f.path)).map((f) => f.path)).toEqual([]);
+    const init = templates.features.db?.files.find((f) => f.path === 'drizzle/0000_init.sql');
+    expect(init).toBeDefined();
+    expect(forbiddenReason(init as GeneratedFile)).toBeUndefined();
+  });
+
+  it('db: .gitlab-ci.yml은 base 그대로, .gitlab/ci/db.yml이 더해진다', () => {
+    const files = generateFiles({ ...request, features: ['db'] }, defaultMetadata, templates, NOW);
+    expect(text(files, '.gitlab-ci.yml')).toBe(text(gen(), '.gitlab-ci.yml'));
+    expect(baseText('.gitlab-ci.yml')).toContain(".gitlab/ci/*.yml");
+    expect(text(files, '.gitlab/ci/00-common.yml')).toBe(baseText('.gitlab/ci/00-common.yml'));
+    const db = templates.features.db?.files.find((f) => f.path === '.gitlab/ci/db.yml');
+    expect(typeof db?.content).toBe('string');
+    expect(text(files, '.gitlab/ci/db.yml')).toBe(db?.content);
+    // base 파일 + db 조각 파일 + .wiax/starter.json (겹침 없음)
+    const expected = new Set([...gen().map((f) => f.path), ...(templates.features.db?.files ?? []).map((f) => f.path)]);
+    expect(files.map((f) => f.path).sort()).toEqual([...expected].sort());
   });
 });

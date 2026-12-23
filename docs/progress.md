@@ -11,7 +11,8 @@
 | 1-2. starter-core | 완료 (2026-12-22) | 위와 같음, 시험 103개 | 결정성 28파일 동일 |
 | 1-3. create-dashboard CLI | 완료 (2026-12-22) | 위와 같음, 시험 19개(+1 건너뜀) | tgz 설치본으로 생성→install/check/build/test/dev 통과 |
 | 2. apps/starter | 완료 (2026-12-22) | verifier 76/76 통과(stage2.mjs 전체 118초), 메인 재실행 72/72(--skip-build --skip-workspace), security 높음 0·중간 1→수정 | Google 로그인은 auth 완료 후 연결 |
-| 3. 기능 조각 (log, auth, db, crud, grid, batch-*) | 대기 | - | |
+| 3. 기능 조각 (log, auth, db, crud, grid, batch-*) | 완료 (2026-12-23) | stage3.mjs: 첫 전체 143/151(실패 8 = 스크립트·낡은 기대값), 수정 후 부분 재실행 CI 52/52·full 실행 50/50·stage2 72/72, 제품 실패 0. security 높음 0·중간 3→수정 | 생성 행렬 9조합 install/check/build/test, 전체 조합 Docker 이미지 healthy. 스타터 웹 Google 로그인 연결 |
+| 4. Claude 스킬·CLI 확장 | 설계 확정·지시서 반영 (2026-12-23) | - | `docs/skill-design.md`. 4-1은 3단계·스타터 CI 검증 통과 뒤, 4-4는 릴리스 2개 이후 |
 | 5. 스타터 CI | 대기 | - | |
 
 ## 결정 사항 (2026-12-22 사용자 인터뷰)
@@ -172,6 +173,183 @@
 - 미확인: 브라우저 UI·CSP 실제 적용, 실제 레지스트리, `STARTER_AUTH=google` 503(앱 단위 시험·보안 점검 curl로만), Docker·Nginx, Linux, 기능이 켜진 조합(3단계에서 stage2.mjs에 케이스 추가 필요).
 - 참고: `file=.wiax/starter.json` 내용은 호출마다 `generatedAt`이 다르다(결함 아님).
 
+### 3단계 공유 계약 (메인 결정, 2026-12-23)
+
+진행: `/stage 3`(기능 id 없음) → 3단계 전체. 순서: 공통 정비(3-0) → `log`·`db`·`grid`(소스 작업 병렬, 종단 시험은 하나씩) → `auth` → 스타터 웹 로그인 연결 → `crud` → `batch-bigquery`·`batch-sheets` → 보안 점검 → 검증.
+
+**3-0. 공통 정비 (조각끼리 파일이 겹치지 않게)**
+- **hooks 확장 지점(base)**: `src/hooks.server.ts`는 base의 압축 훅을 유지하고, `import.meta.glob('./lib/server/hooks/*.ts', { eager: true })`(`*.test.ts` 제외)로 모듈을 모아 **파일 이름 순**으로 합친다. 각 모듈은 `handle?: Handle`, `handleError?: HandleServerError`, `init?: ServerInit`를 선택적으로 내보낸다. `handle = sequence(압축, ...기능 handle)`(압축이 가장 바깥). `handleError`는 순서대로 모두 호출하고 처음으로 값을 돌려준 것을 쓴다. `init`은 순서대로 모두 await. 모듈이 없으면 지금과 동작이 같아야 한다.
+- **클라이언트 hooks(base 추가)**: `src/hooks.client.ts`가 `./lib/client/hooks/*.ts`의 `handleError`를 같은 방식으로 합친다(없으면 아무것도 안 함).
+- **메뉴 확장 지점(base)**: `src/lib/nav/*.ts`가 `export default { label: string; path: string; order: number }`를 내보내면 `+layout.svelte`가 `order` 순으로 링크를 보여 준다(`path`는 앱 내부 경로, base 경로는 레이아웃이 붙임). 항목이 없으면 메뉴를 그리지 않는다(지금 화면과 같음).
+- **기능 파일 이름 규칙**: 기능 조각은 새 파일만 더한다. hooks 파일 이름은 `src/lib/server/hooks/<두자리>-<id>.ts`(log `10`, auth `20`, 나머지는 필요 시 메인 배정), 클라이언트 `src/lib/client/hooks/<두자리>-<id>.ts`, 메뉴 `src/lib/nav/<id>.ts`. **base 파일 덮어쓰기는 허용 목록만**: `db` → `.gitlab-ci.yml`(마이그레이션 작업 추가), `batch-*` → `Dockerfile`(필요할 때만, 두 batch 조각은 같은 내용). 그 밖의 덮어쓰기가 필요하면 메인에 보고하고 멈춘다.
+- **조각끼리 같은 경로**: 켜진 두 조각이 같은 경로에 **다른 내용**을 쓰면 생성 오류(`dependency-conflict` 코드 재사용, summary에 경로 없음). 같은 내용이면 허용(batch 공용 파일).
+- **feature.json `scripts`**: `scripts?: Record<string,string>` 추가. package.json `scripts`에 병합. base나 다른 조각에 같은 키가 다른 값으로 있으면 생성 오류(`dependency-conflict`), 같은 값이면 허용. 값 검사: 빈 문자열 금지, 줄바꿈 금지.
+- **Drizzle 예외(1단계 미결 해소)**: 루트 `drizzle/` 바로 아래 `*.sql`과 `drizzle/meta/` 바로 아래 `*.json`(`_journal.json`, `*_snapshot.json`)만 데이터 파일 검사에서 예외. 내용 검사(키·토큰·웹훅)는 그대로 적용. 다른 위치의 `.sql`은 계속 금지.
+- **메타데이터**: `auth.requires = ['db']`(auth 세션·역할 테이블은 db 조각의 Drizzle `auth` 스키마·마이그레이션에 둔다. 마이그레이션 경로를 하나로). `crud.requires = ['auth','db']` 그대로. 새 패키지는 `meta.packages`에 추가.
+
+**새 패키지 공통**
+- 이름·경로: `@wiax/dashboard-log`(`packages/log`), `@wiax/dashboard-auth`(`packages/auth`), `@wiax/dashboard-db`(`packages/db`). 배포 형태는 core와 같음(tsc → dist + .d.ts, exports·files `dist`, publishConfig 자리 주소, Changesets). 첫 버전 `0.1.0`, 템플릿·메타데이터 범위 `^0.1.0`.
+- 서버 전용 코드는 서버 진입점(예: `@wiax/dashboard-log/server`)에, 브라우저에서 쓰는 것은 별도 진입점에.
+- 기능 조각의 코드는 `process.env`로 환경 값을 읽는다. `data`·`logs` 폴더 이름과 데이터 확장자 파일을 소스에 두지 않는다. `_password:` 같은 표기 금지(생성기 인증 값 검사).
+- 외부 서비스(OAuth, BigQuery, Sheets, Chat 웹훅)는 시험에서 모의. Postgres는 Docker 컨테이너로 실제 시험 가능(데몬이 꺼져 있으면 그 시험은 건너뛰고 보고).
+
+### 3-0 생성기 결과 (generator-engineer, 2026-12-23, 메인 승인)
+
+- feature.json `scripts`: 키 `/^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$/`(예약 키 금지), 값은 한 줄·제어 문자 없음·1000자 이하. 병합 시 base 순서 유지, 더한 키는 뒤에 이름순. 같은 키·다른 값은 `dependency-conflict`. 조각 scripts 값은 토큰 치환 안 함.
+- 조각끼리 같은 경로: 토큰 치환 뒤 바이트 동일이면 허용, 다르면 `dependency-conflict`(summary에 경로 없음). base 덮어쓰기는 허용(허용 목록은 리뷰로 관리).
+- Drizzle 예외: 소문자 정확히 `drizzle/<파일>.sql`, `drizzle/meta/<파일>.json`만(`isDrizzleMigrationPath`), 데이터 확장자·snapshot 검사에서만 빠짐.
+- `auth.requires = ['db']`. `meta.packages` 덮어쓰기는 package.json에 있는 패키지에만 적용 → 새 `@wiax/dashboard-{log,auth,db}`는 **각 기능을 열 때** feature-builder가 `metadata.ts`·`metadata.test.ts`에 추가(웹 `/api/metadata`·레지스트리 조회에 미배포 패키지가 미리 나오지 않게).
+- `checkRequest`가 모든 필드 issues를 함께 반환(2단계 참고 미결 해소).
+- 실제 템플릿 스냅샷은 3-0 템플릿 확정 후 메인이 `-u`로 갱신(131/131 통과, starter-core 재빌드: base 30파일).
+
+### 3-0 템플릿 결과 (template-builder, 2026-12-23, 메인 승인)
+
+- 합치기 규칙은 `src/lib/extensions.ts`(`ordered`, `firstResult`, `inOrder`, `navItems`, `NavItem`), 시험 `extensions.test.ts`. **기능 조각은 이 파일과 `hooks.server.ts`·`hooks.client.ts`·`+layout.svelte`를 덮어쓰지 않는다.**
+- glob은 `*.test.ts`를 제외한다. 기능 조각은 hooks·nav 폴더에 시험 파일은 둬도 되지만 그 밖의 일반 모듈은 두지 않는다(모두 hooks·메뉴 모듈로 import됨). 도우미 코드는 `src/lib/server/<id>/` 등 다른 곳에.
+- 순서: 파일 이름 코드 단위 정렬. `handle = sequence(compress, ...)`(없으면 compress). `handleError`·`init`: 없으면 `undefined` export(SvelteKit 기본). 있으면 모두 순서대로 호출, 처음 정의된 값 사용. 모두 `undefined`면 SvelteKit 기본 콘솔 로그가 꺼진다 → **서버 오류 기록은 log(10번) `handleError`가 맡는다.**
+- 메뉴 `path`는 앱 내부 경로(`resolve(path as Path)`), 같은 order면 파일 이름 순, 홈 링크 자동 없음. SSR 링크는 상대 경로라 `{#key page.url.pathname}`로 다시 그림.
+- 확인: 토큰 사본·feed 값 사본·가짜 모듈 사본 install/check/test/build, `node build` curl(헤더 순서, br 압축, handleError, 메뉴 순서). 미확인: 브라우저 이동 후 메뉴, 클라이언트 handleError 실제 호출, Docker.
+### 3 log 결과 (feature-builder, 2026-12-23, 메인 승인)
+
+- `@wiax/dashboard-log@0.1.0`, 진입점 `/server`(`createLogger`, `createHandle`, `createHandleError`, `createClientErrorEndpoint`, `errorFields`, `redact` 등)·`/client`(`createClientLogger`). 실행 의존성 없음(kit은 optional peer, 타입만).
+- 조각: `src/lib/server/log.ts`(앱 `logger`, `#lib/server/log.ts`), `src/lib/server/hooks/10-log.ts`, `src/lib/client/hooks/10-log.ts`, `src/routes/api/client-errors/+server.ts`(POST, 같은 출처·크기·빈도 제한). env: `CHAT_WEBHOOK_URL`, `LOG_DIR`(기본 logs, 쓰기 실패 시 콘솔만), `APP_SERVICE`.
+- 로그 줄은 팀 한 줄 텍스트(JSON 아님), 값은 JSON 문자열 이스케이프로 줄 위조 방지, info 이상만 파일, 14일 보관, error 이상 알림·10분 중복 억제. cause(서버 경로)는 파일·콘솔에만, 응답·알림에는 없음.
+- **사용자 식별 규약**: `event.locals.user = { id, role }`(문자열). 이메일은 로그에 남기지 않음 → auth가 이 모양으로 locals를 채운다. auth가 모든 경로를 막을 때 `POST /api/client-errors`는 허용 목록에 넣는다.
+- feature.json의 env 설명·readme에는 토큰이 치환되지 않으므로 자리표시자를 쓰지 않는다(조각 공통).
+- 확인: log check·test(52)·build·pack(dist·package.json만), starter-core 131·묶음 "기능 조각 1개", 종단(`--features=log` 생성 → tgz 설치 → install·check·build·test → `node build` curl: 503 한 줄, 중복 억제, cause는 파일에만, 수집 라우트 204/403/413/400/429, 비밀 문자열 0건). 미확인: 브라우저 전송, Docker 안 쓰기 실패 대체, 실제 Chat, Linux.
+- 메인 조치(2026-12-23): log를 열어 깨진 시험 2곳 수정(create-dashboard `cli.test.ts` 질문형 2건, starter `registry.test.ts` packages 개수) → create-dashboard 20+1건너뜀, starter 44 통과.
+- **새 패키지 첫 배포 정책(메인 결정)**: 새 패키지는 package.json에 `0.1.0`으로 두고 **첫 배포용 changeset을 만들지 않는다**(patch changeset이면 0.1.1이 됨). 이후 변경부터 changeset. → `.changeset/dashboard-log-initial.md` 삭제.
+- **base 후속(메인 결정)**: (1) base 라우트가 DatasetError를 잡아 응답으로 바꿀 때 `event.locals.datasetError = e`로 남긴다(`App.Locals.datasetError?: unknown`). log `createHandle`은 응답 뒤 이 값이 있으면 `errorFields`(cause 포함)로 남긴다. (2) base Dockerfile 최종 단계에 `/app/logs`를 만들고 `node` 소유로(볼륨 없이도 쓰기 가능).
+
+- base 후속 반영(2026-12-23): template-builder가 `App.Locals.datasetError`·라우트 2곳·Dockerfile `/app/logs` 반영. log `createHandle`·`createHandleError`(app·framework 5xx)가 `locals.datasetError`의 오류·cause를 같은 줄에 붙임(log 시험 56). 스냅샷 갱신(starter-core 131 통과). 실행 확인(check·build·종단 cause_path)은 최종 검증에서.
+- db 위임 시 계약(메인): `@wiax/dashboard-db`가 공용 `auth`(users·sessions) / `audit` 테이블과 staging·mart·app `pgSchema`를 정의. auth·crud는 이 패키지를 쓴다.
+
+### 3 db 결과 (feature-builder, 2026-12-23, 메인 승인)
+
+- `@wiax/dashboard-db@0.1.0`, 진입점 `.`(`createDatabase`, `postgresSource`, `recordAudit`, 오류 도우미 `safeDbError`·`unwrapDbError`·`redactConnection`…)·`/schema`(staging·mart·app·auth·audit `pgSchema`, `users`·`sessions`·`auditEvents`, `ROLES`)·`/migrate`(`runMigrations`, advisory lock), bin `wiax-db-migrate`(`.env` 읽음, 출력에 연결 정보 없음). pg ^8.23.1 + drizzle-orm ^0.45.4(둘 다 peer, 조각이 앱 dependencies에 넣음). **core에 의존하지 않고 `postgresSource({ DatasetError })`로 주입**(peer면 Changesets가 core minor 때 major로 올리고, 일반 의존이면 instanceof가 깨짐). drizzle-kit이 CJS require로 읽어서 exports에 `default` 조건 필요.
+- 테이블: `auth.users`(id uuid, email 소문자 CHECK·UNIQUE, name, google_sub UNIQUE, role `user|admin` 기본 user, created_at, last_login_at), `auth.sessions`(id=토큰 해시 text, user_id FK cascade, expires_at, created_at, last_seen_at), `audit.events`(id identity, at, actor_id text, action, entity, entity_id, before/after jsonb). 예시 `staging.sample`·`mart.sample`·`app.kpi_targets`(month PK, target, note, version, updated_at, updated_by).
+- **마이그레이션은 db 조각 하나뿐**: 다른 기능은 `drizzle/`을 더하지 않는다(`_journal.json` 경로 충돌). crud·batch가 쓸 테이블은 이미 첫 마이그레이션에 있음. 새 마이그레이션도 `CREATE SCHEMA IF NOT EXISTS`로 손질(조각 시험이 확인).
+- Drizzle 쿼리 오류 메시지에 매개변수 값이 들어가므로 로그에는 `database.describe(e)`를 쓴다(crud 주의).
+- 조각: `src/lib/server/db/{index,schema,source,migrations.test}.ts`, `drizzle.config.ts`, `drizzle/0000_init.sql`·`meta/*`. scripts `db:generate`·`db:migrate`. base 덮어쓰기는 `.gitlab-ci.yml`만(`migrate` 작업: needs docker, 기본 브랜치, resource_group, DATABASE_URL 없으면 실패; stages에 migrate·deploy). **base `.gitlab-ci.yml`을 바꾸면 db 조각 사본도 같이 고친다**(verifier 점검 후보). 이미지에는 `drizzle/` 없음(CI 체크아웃에서 실행) → `.dockerignore` 충돌 없음.
+- 확인: db check·test 32(Docker 7 실제), pack, starter-core 131·"기능 조각 2개", create-dashboard 시험 기대값 1곳 수정(20+1), starter 44, 종단(`db` 생성·설치·check·build·test 13, `db:generate` 변경 없음, 빈 DB `db:migrate` 1회차 1개·2회차 0개, 비밀번호 미노출, `node build` health, martSource 연결 200/503), `log,db` 생성 충돌 없음. 미확인: GitLab CI 실행, Docker 이미지, SIGTERM 풀 닫기, `log,db` 설치·빌드, Linux.
+
+### 3 grid 결과 (feature-builder, 2026-12-23, 메인 승인)
+
+- `@wiax/dashboard-grid@0.1.0`(packages/grid, ui와 같은 svelte-package 배포). 진입점 `./Grid.svelte`(rows·columns·caption 필수, pageSize 기본 10, sort, search, empty, noMatch, rowKey), `./grid`(GridColumn `{key, header, type, format, cellClass, sortable, searchable, align}`와 순수 함수).
+- TanStack v9 stable(9.3.7) `@tanstack/svelte-table`이 Svelte 5 runes 지원 → 그대로 사용, svelte-table·table-core 정확 버전 `9.3.7` 고정. 앱 package.json에는 TanStack 불필요.
+- **ui에 의존하지 않음**(db가 core를 피한 것과 같은 이유). 숫자 형식은 열 `format`으로 받고 예시가 ui `fmt`를 넘김.
+- 조각: `src/routes/grid/+page.server.ts`·`+page.svelte`(sample → summarize, 열 5개), `src/lib/nav/grid.ts`(표, order 50). env·scripts 없음.
+- 확인: grid check·test 18·build·pack, starter-core 131·"기능 조각 3개", create-dashboard 기대값 1곳 수정(20+1), starter 44, 종단(`grid` 설치·check·build·test, curl SSR 표·aria-sort·메뉴, 헤드리스 Chrome 정렬·페이지·검색·콘솔 오류 없음), `log,db,grid` 생성 충돌 없음. 미확인: 3개 조합 설치·빌드, Docker, 화면 낭독기, Linux.
+- **base 후속(메인 결정)**: 메뉴 항목이 하나라도 있으면 레이아웃이 맨 앞에 홈 링크(`/`)를 자동으로 붙인다(항목이 없으면 지금처럼 메뉴 없음). base favicon 404 해소(작은 `static/favicon.svg` + `app.html` 링크).
+
+- base 후속 반영(template-builder, 2026-12-23): `withHome`(항목이 있을 때만 맨 앞 홈, `/` 중복 없음), `static/favicon.svg` + `app.html` link. 임시 폴더(feed 값·토큰 사본) install·check·test 13·build, curl로 홈+데모 메뉴·nav 없음·`/feed/favicon.svg` 200. **이전 base 수정(`locals.datasetError`)도 check·build 통과로 확인.** Dockerfile `/app/logs`는 Docker 미빌드. 템플릿 `@wiax/core·ui ^0.2.0` vs 워크스페이스 0.1.0은 의도(첫 배포 0.2.0). 메인이 스냅샷 갱신.
+
+### 3 auth 위임 계약 (메인, 2026-12-23)
+
+- `@wiax/dashboard-auth@0.1.0`(`packages/auth`, 서버 전용). Google OAuth 직접 연동(authorization code + PKCE + state, ID 토큰은 Google JWKS로 서명·aud·iss·exp 검증 또는 동등한 검증), `email_verified` 필수, `ALLOWED_DOMAIN`(hd 클레임과 이메일 도메인 모두 확인, 쉼표로 여러 개 허용 여부는 담당 판단), `ADMIN_EMAILS`(쉼표, 대소문자 무시)에 있으면 로그인 때 admin 부여(목록에서 빠져도 자동 강등은 하지 않음 — 담당이 다르게 판단하면 보고).
+- 세션: 무작위 토큰 쿠키(httpOnly, Secure(로컬 http 예외), SameSite=Lax, path=base), DB에는 sha256 해시만. 만료·갱신 정책은 담당 결정 후 보고. **저장소 주입식**: db 패키지에 의존하지 않고 `drizzle db + users/sessions 테이블`을 받는 Postgres 저장소와, 스타터 웹용 메모리 저장소(DB 없는 단일 인스턴스) 두 가지.
+- `event.locals.user = { id, role, email?, name? }`(log 규약: id·role 문자열). 보호 기본: 모든 경로 로그인 필요, 예외 `/login*`, `/health`, `/api/client-errors`, 정적 자산. API는 401 JSON, 화면은 로그인으로 이동(돌아갈 경로는 같은 앱 상대 경로만).
+- 조각: `src/lib/server/hooks/20-auth.ts`, `/login`, 콜백 라우트, `/logout`(POST + 확인 화면), `/admin`(admin만, 사용자 목록·역할 변경 정도, 역할 변경은 `recordAudit`), 메뉴 항목은 담당 판단. env: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `DATABASE_URL`, `ALLOWED_DOMAIN`, `ADMIN_EMAILS`(+ 리디렉트 주소용 `ORIGIN` 안내). 새 마이그레이션 금지(db 조각의 auth 테이블 사용).
+
+### 3 auth 결과 (feature-builder, 2026-12-23, 메인 승인)
+
+- `@wiax/dashboard-auth@0.1.0`: 진입점 `.`(`createAuth` → handle·startLogin·callback·logout·changeRole·listUsers…, `memoryStore`, 도우미)·`./postgres`(`postgresStore({ db, users, sessions })` 주입식). jose ^6.3.1, kit·drizzle은 선택 peer, db 패키지 비의존.
+- 정책: 세션 7일 미사용·30일 상한·1시간 간격 연장, 역할은 요청마다 DB에서. 임시 값(state·nonce·PKCE·redirectTo)은 HMAC 서명 쿠키(GOOGLE_CLIENT_SECRET에서 HKDF, 10분). ID 토큰 RS256·iss·aud·exp·nonce, `email_verified === true`, hd·이메일 도메인 **둘 다** 허용 목록. `ALLOWED_DOMAIN` 쉼표 여러 개, 비면 로그인 불가(fail closed). ADMIN_EMAILS 부여·자동 강등 없음, 자기 강등 금지. 같은 이메일에 새 sub → 행 인수·역할 user·세션 삭제. 쿠키 `<slug>-session`, Secure는 https일 때.
+- 보호: 공개 `/login`·`/health`·`/api/client-errors`·`/_app`. 비로그인 GET 화면 302 `/login?redirectTo=`, API·비GET 401 JSON, `/admin` user 403, 저장소 오류 시 보호 경로 503.
+- 조각: `src/lib/server/auth/{index.ts,locals.d.ts}`, `hooks/20-auth.ts`, `nav/auth.ts`(로그아웃=내 계정, order 90), `/login`·`/login/google`·`/login/google/callback`·`/logout`·`/admin`(역할 변경 + 같은 트랜잭션 recordAudit). 관리 링크는 내 계정 화면에서 admin에게만.
+- base 경로는 `new URL(resolve('/'), event.url).pathname`(kit 3에 `base` 없음). Svelte 최신은 `use:enhance` 대신 `{@attach enhance()}`(조각 공통).
+- 확인: auth 시험 72(모의 Google, Docker Postgres 실제), pack, starter-core 조각 4개, create-dashboard 기대값 2곳·starter 1곳 수정(20+1, 44), `auth`·`log,auth,grid` 생성 충돌 없음(db 자동 notice). 종단은 install·check까지만, 나머지는 최종 검증. 미확인: 실제 Google 로그인(사용자), 브라우저, Docker 이미지.
+- 스타터 웹 연결 준비: 메인이 `apps/starter`에 `@wiax/dashboard-auth: workspace:*` 추가·install.
+
+
+### 스타터 웹 로그인 연결 결과 (starter-web, 2026-12-23, 메인 승인)
+
+- `STARTER_AUTH=google`일 때만 켜짐(기본 꺼짐, 꺼지면 로그인 라우트 404). `createAuth` + `memoryStore()`(단일 인스턴스, 재시작 시 재로그인). 쿠키 `starter-session`, 공개 `/login`·`/health`·`/_app`, `adminPaths: []`, API 401 JSON, 화면 302 `/starter/login?redirectTo=`.
+- fail closed: 켰는데 `GOOGLE_CLIENT_ID`/`SECRET` 없음, `ALLOWED_DOMAIN` 없음·무효, `ORIGIN` 무효 → 보호 경로 503, `/login`은 "설정되지 않음", 로그에는 빠진 키 이름만.
+- 로그아웃은 `/`의 `POST ?/logout`. 헤더에 이름(이메일은 화면에만). auth 로그 `{"event":"starter.auth",…}`는 id·역할·이유 코드만, `starter.generate` 변경 없음.
+- 훅 순서 보안 헤더 → 로그인 → 라우트(`security.ts` `composeHandle`). CSP는 302에 붙지 않고 로그인 버튼은 링크라 Google 이동과 충돌 없음. `ssr.noExternal`에 auth·jose 추가(실행 외부 패키지는 fflate뿐). `vite.config.ts`가 dev·build 때 `.env` 로드(test 제외), `apps/starter/.env.example` 추가.
+- 확인: check, test 53, build, `node build` 세 설정 curl(꺼짐·키 없음·가짜 키: health 200, 503, 302, 401, Google 302 S256·hd·redirect_uri, state 거부, 다른 Origin 로그아웃 403). 미확인: 실제 Google 로그인(사용자), 브라우저, Docker.
+- 사용자 확인 방법: Google 콘솔 리디렉트 URI `http://localhost:5180/starter/login/google/callback`, `apps/starter/.env`에 `STARTER_AUTH=google`·`GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`·`ALLOWED_DOMAIN`(·`ADMIN_EMAILS`), `pnpm --filter starter dev`.
+
+### 3 crud 결과 (feature-builder, 2026-12-23, 메인 승인)
+
+- 새 패키지 없음(auth·db 사용). `sveltekit-superforms ^3.1.0`(stable, peer kit ^2.12||^3, svelte ^5.56.4, zod ^4) + `zod4`/`zod4Client` 어댑터.
+- 조각: `src/lib/crud/{targets.ts,targets.test.ts,superforms.d.ts}`, `src/lib/server/crud/targets.ts`(listTargets·getTarget·saveTarget), `src/routes/targets/+page.{server.ts,svelte}`, `src/lib/nav/crud.ts`(목표 입력, order 60). env·scripts·마이그레이션 없음.
+- 역할: 보기 로그인 전원, 저장 admin만(`EDIT_ROLES`, 서버 403 재확인, readme에 여는 법).
+- 저장: 한 트랜잭션에서 FOR UPDATE → 버전 비교 → `UPDATE … WHERE month=? AND version=?`(version+1) 또는 INSERT ON CONFLICT DO NOTHING → 0행이면 409 "다른 사람이 먼저 고쳤습니다" → 같은 tx `recordAudit`. 성공 후 `dashboard.invalidate('sample')`. DB 오류 `[crud]` + `database.describe`, 응답 일반 문구.
+- 확인: starter-core 143·"기능 조각 5개"(스냅샷 변화 없음), create-dashboard 20+1(기대값 2곳), starter 53(기대값 1곳), CLI 생성 `crud`·`log,crud,grid` 충돌 없음, 조각 순수 함수 20·tsc strict(스크래치). 미확인: 라우트 svelte-check, 생성 앱 install·build·test, 실제 DB·브라우저.
+- **메인 결정**: auth 조각의 `{@attach enhance()}`는 kit 3.7.0부터 → **base `@sveltejs/kit` 하한을 `^3.7.0`으로 올린다**(batch 완료 후 반영, 스냅샷 갱신). batch를 열면 "준비 중" 예시 시험 2곳(create-dashboard 107행, starter service.test 91행)을 사본 메타데이터 방식으로 바꿔야 함.
+
+### 3 batch 결과 (feature-builder, 2026-12-23, 메인 승인)
+
+- `@wiax/dashboard-batch@0.1.0`(`.`, `./bigquery`, `./sheets`), 주입식(connect·audit·notify·log·secrets), db에 devDependency로만. `pg-copy-streams ^7.0.0`, 선택 peer `@google-cloud/bigquery ^9.7.2`·`@googleapis/sheets ^18.3.0`(묶음 googleapis 246MB 회피, 읽기 전용 범위).
+- 흐름(연결 하나): `pg_try_advisory_lock`(mart 테이블 기준) → BEGIN·`SET LOCAL statement_timeout`(10분) → TRUNCATE staging → 계약 검증하며 COPY → DELETE mart + INSERT…SELECT → 같은 tx 감사 `batch.run` → COMMIT. 실패 시 ROLLBACK·`batch.fail`·알림, 잠금 실패 시 `batch.skip`. 종료 코드 0/1/2. 위반 정책 기본 fail(skip은 상한 5%), 0행 기본 실패, 위반 기록에 값 없음. 비밀값(SA 경로·웹훅·DB URL 등) 가림.
+- **실행 위치(a)**: 조각 `src/lib/server/hooks/90-batch.ts`의 `init`이 `--batch` 인자일 때만 배치를 돌리고 `process.exit`(adapter-node는 listen 전에 init을 await). 컨테이너는 `node build --batch [작업…]`(이미지에 pnpm 없음), 로컬 `pnpm batch:run`(`node --env-file-if-exists=.env build --batch`, Node 22.9+). **base Dockerfile 변경 없음. hooks 번호 `90`은 메인 배정으로 확정.** kit·adapter 메이저가 바뀌면 "init이 listen 전" 동작을 다시 확인.
+- 조각: 두 조각 바이트 동일 공용 파일 4개(`hooks/90-batch.ts`, `server/batch/run.ts`, `deploy/batch/compose.yml`, `deploy/batch/crontab.example`), 작업 파일 `server/batch/jobs/{bigquery,sheets}-sample.ts`(+시험). CI 파일·마이그레이션 없음. 메타데이터 두 기능 `requires: ['db']` → **7개 기능 모두 열림**. 준비 중 기능 시험은 사본 메타데이터 방식으로 변경.
+- 확인: batch check·test 55(Docker Postgres 8 실제)·build·pack, starter-core 143·"기능 조각 7개", create-dashboard 20+1, starter 53, CLI 생성 `batch-bigquery`·`batch-sheets`·둘 다·전체 7개(76파일) 충돌 없음. 미확인: 생성 앱 install·build, `node build --batch` 실제 실행, 실제 BigQuery·Sheets·Chat, Docker·cron.
+- 메인 반영: base `@sveltejs/kit` 하한 `^3.7.0`(crud 결과의 결정), 스냅샷 갱신.
+
+### 3단계 보안 점검 반영 결정 (메인, 2026-12-23)
+
+점검 결과 높음 0, 중간 3, 낮음 9, 계약 위반 없음. 모두 이 단계에서 고친다(병렬, 소스만).
+- **M1·L1 → auth**: 판정 전에 kit과 같은 방식으로 경로 디코딩(`split('%25').map(decodeURI).join('%25')`, 실패 시 보호 경로), `event.isRemoteRequest`는 항상 보호(401 JSON), `/_app` 공개는 원격 함수 제외. 시험 `%61dmin`, `/%73lug/admin`, 원격 요청.
+- **M2·L5 → log·batch**: client 분류는 알림 없음(warn, 파일·콘솔만), Chat 본문의 `<`·`>`는 공통으로 이스케이프(log `notify`, batch `chatNotifier`), Origin·Sec-Fetch-Site 둘 다 없는 POST는 거부. `errorFields`는 DrizzleQueryError·`query`/`params` 오류의 cause를 벗기고 매개변수 값 제외, batch 알림의 pg 메시지 값 노출 축소.
+- **M3(설계) → 지금 구조 유지 + 문서·헤더**: 부서 앱이 같은 출처라는 점을 README·AGENTS에 명시("한 앱의 XSS는 모든 앱의 문제"), base에 보안 헤더(`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`) 추가. 앱별 하위 도메인은 **사용자 결정(2026-12-23): 나중에. 지금은 `/<slug>/` 경로 구조로 진행**(남은 문제에 기록).
+- **L2·L3·L4 → generator-engineer**: 조각 경로 ASCII 허용 목록 + `~숫자` 거부, 파일↔폴더 접두사 충돌 검사, scripts 수명 주기 키(`preinstall`·`install`·`postinstall`·`prepare`·`pre*`·`post*` 등) 거부, `drizzle/*.sql`에 `INSERT INTO`·`COPY … FROM` 있으면 거부.
+- **L6·L7·L8 → template-builder**: base 데이터셋 라우트 `JSON.stringify(params.id)`, CI 비밀 변수는 environment 범위로 등록 안내(README, db 조각 `db.yml` 주석·readme), `.dockerignore`·`.gitignore` 비밀 패턴에 `**/`, GCP 키 파일은 저장소 밖에 둔다는 안내.
+- **L9 → starter-web**: `STARTER_AUTH`가 비어 있지 않은데 `google`·`off`가 아니면 fail closed(503) + 경고 로그.
+
+### 3단계 보안 수정 결과 (2026-12-23)
+
+- auth(M1·L1): `decodePathname` 공개, 판정은 디코딩 경로, 디코딩 실패는 비공개(로그인 사용자 400), `isRemoteRequest`·`/_app/remote` 항상 보호. 시험 83.
+- log·batch(M2·L5): client 항목 WARN·알림 기본 꺼짐(`alert` 옵션), Chat `&<>` 이스케이프(`chatSafe`), Origin·Sec-Fetch-Site 둘 다 없으면 403, `errorFields`가 DB 쿼리 오류 cause 벗김·값 가림(`maskDbValues`), batch `maskQuotedValues`. log 61, batch 57(Docker 8).
+- starter-core(L2·L3·L4): 조각 경로 ASCII·`~숫자` 금지·파일↔폴더 충돌(`invalid-template`), 결과 접두사 충돌(`invalid-path`), scripts 수명 주기·`pre*`·`post*` 거부, drizzle `.sql`의 INSERT INTO·COPY FROM 거부(`forbidden-file`). 158.
+- base(M3·L6·L7·L8): 보안 헤더 3종(기존 값 유지), 같은 출처 경고·`{@html}` 금지·키 파일 저장소 밖(README·AGENTS·CLAUDE), `JSON.stringify(params.id)`, `.dockerignore` `**/` 비밀 패턴, db `migrate`에 `environment: production` + 범위 변수 안내.
+- starter-web(L9): `STARTER_AUTH` trim·소문자, 비거나 off=꺼짐, google=켜짐, 그 밖 `invalid` → 503 + 경고 로그. 56.
+- 메인: 스냅샷 갱신, `pnpm build:packages`, `pnpm -r test` 전부 통과(log 61, core 12, ui 2, starter-core 158, grid 18, create-dashboard 20+1, db 32, feed 8, batch 57, auth 83, starter 56).
+
+### 3단계 검증 (2026-12-23)
+
+- 스크립트: `node scripts/verify/stage3.mjs [--keep] [--skip-workspace] [--skip-matrix] [--skip-docker] [--skip-regression] [--skip-determinism] [--skip-base] [--only=<조합>] [--ci-only]`. 전체 약 33분, Docker(`postgres:17-alpine`) 필요, 컨테이너 `wiax-verify-*`. `--skip-workspace`면 미리 `pnpm build:packages`·`pnpm --filter starter build`.
+- 통과: 워크스페이스 build·check·test, pack 7개(dist·package.json만), 생성 행렬 9조합(기본·하나씩 7·전체) install·check·build·test, requires 자동 포함·토큰 잔류 0·금지 파일 0, 기본·전체 `node build` 점검(헤더 3종, 302/401, `%61dmin` 차단, client-errors Origin 없음 403, Google 302 S256, user/admin 세션 `/admin` 403/200, `/targets` 200, snapshot 없음 503과 `logs/` 한 줄, `db:migrate` 1회차 1·2회차 0, `--batch` 종료 1·비밀 없음), CLI 결정성·웹 zip 결정성·웹 zip=CLI(`log,crud,grid`, 전체), base 토큰 그대로 빌드, CI YAML 9조합(db 포함 조합만 migrate, environment production, needs docker), 전체 조합 Docker 이미지(healthy, 비루트, logs 쓰기, 토큰 미잔류).
+- `stage2.mjs` 수정: 준비 중 기능 시험을 없는 id `nofeature`로(모든 기능이 열림).
+
+### 3단계 진행 속도 조정 (사용자 결정, 2026-12-23)
+
+- "조각 새 파일만" 전환은 **다른 대화가 맡는다**. 이 대화는 전환 완료 통보 전까지 base CI·db 조각·starter-core 생성 규칙·스냅샷을 건드리지 않는다.
+- **기능별 종단 시험 생략**: auth 이후 feature-builder는 패키지 check·test·build + 빌드된 CLI로 **생성만**(충돌 확인)까지. 임시 폴더 설치·빌드·실행 시험은 마지막 starter-verifier 생성 행렬에서 한 번에.
+- **batch-bigquery·batch-sheets는 한 에이전트에 함께**(공용 파이프라인. "한 번에 기능 하나" 예외).
+- 무거운 작업이 없으므로 소스 작업(crud, batch)은 병렬 가능.
+- 전환 세션 인계(2026-12-23): 전환 세션은 이후 보안 점검·검증·커밋·starter-core·templates·apps·progress.md를 고치지 않는다. 이 세션이 이어서 관리. **3단계 보안 점검에 넣을 것**: 조각의 base 경로·병합 파일·`.wiax/starter.json` 쓰기 거부(`invalid-template`) 우회 가능성. **최종 검증에 넣을 것**: 생성 앱 install·build(전환 후), GitLab include 와일드카드(실제 GitLab 없음 → 미확인으로 남김), db 조각 CI 파일.
+
+- 확인 필요: db 조각의 `drizzle/` 파일이 이미지에 들어가야 하면 템플릿 `.dockerignore`의 `*.sql` 제외와 부딪치는지(db 담당이 확인).
+
+### 스킬·CLI 방향 (사용자 결정, 2026-12-23)
+
+- 설계: `docs/skill-design.md` (초안. 0절 결정만 확정).
+- **웹 서비스 유지 + Claude 스킬 + CLI 확장을 함께 개발**한다. 셋 다 `@wiax/starter-core`를 쓰고 같은 입력이면 같은 결과.
+- **플러그인은 이 저장소 안** `plugins/wiax-dashboard/`. 스킬은 파일을 직접 만들지 않고 CLI만 호출한다.
+- 구현 전 할 일: 지시서에 4단계 추가(현재 지시서는 업그레이드 도구를 범위 밖으로 둠), CLAUDE.md 서브에이전트 표 갱신, 기능 조각 형식이 `add`(기존 앱 적용)에 맞는지 확인.
+- 같은 대화의 미결정 검토(프레임워크 버전 선택, 유지보수 3층, Node 22 지원 종료 2027-04-30, Svelte 5 규칙 부재)는 `docs/skill-design.md` 부록 A.
+
+### 4단계 결정 (사용자, 2026-12-23 — skill-design.md 9절)
+
+- 지시서 반영 완료: 범위 밖의 "자동 업그레이드 도구"를 **4-4로 옮김**(스타터 릴리스 2개 이상 뒤 시작). 3장 목표 구조에 `plugins/`·`.claude-plugin/`, 4단계 절, 7장 완료 기준 추가.
+- **기능 조각은 새 파일만 더한다(3단계 계약 수정)**: 3-0의 "base 덮어쓰기 허용 목록(db → `.gitlab-ci.yml`, batch → `Dockerfile`)"을 **폐지**. 이유: 4-1 `create-dashboard add`가 이미 고쳐진 앱에 같은 조각을 3방향 병합 없이 적용하려면.
+  - base `.gitlab-ci.yml`: `include: - local: '.gitlab/ci/*.yml'`과 `stages`에 `migrate`·`deploy`를 미리 선언. 와일드카드가 0개 매칭될 때 GitLab 동작이 불확실하므로 base가 `.gitlab/ci/` 안에 항상 하나 이상의 파일을 두게 한다(구체 방식은 template-builder 판단, 보고).
+  - db 조각: `.gitlab-ci.yml` 사본 삭제 → `.gitlab/ci/db.yml`(migrate 작업만). "base CI를 바꾸면 db 사본도 고친다" 주의 사항은 없어짐.
+  - batch: Dockerfile을 덮어쓰지 않는다. 같은 이미지에 명령만 바꿔 실행.
+  - 생성기: 조각이 base에 있는 경로에 쓰면 생성 오류(병합 파일 package.json·.env.example·README는 원래 조각 files에 없음).
+  - `add` 규칙(4-1): 없으면 쓰기, 같으면 건너뜀, 다르면 덮어쓰지 않고 종료 코드 2.
+- **git**: 스킬이 검증 통과 후 매번 묻는다(기본 "예"). CLI는 git을 건드리지 않음. push·원격 등록 없음.
+- **마켓플레이스**: 이 저장소 루트 `.claude-plugin/marketplace.json` → `plugins/wiax-dashboard`. 사내 GitLab 미러가 생기면 같은 파일을 쓴다.
+- **4-1 시작 조건 수정(사용자, 2026-12-23)**: "3단계 기능 2~3개 뒤" → "3단계와 스타터 CI 검증 통과 뒤". 3단계 중 starter-core·CLI를 함께 고치는 충돌을 막고 CLAUDE.md 단계 규칙과 맞춘다. 순서: 조각 새 파일만 전환 → auth → 웹 로그인 연결 → crud → batch → 3단계 보안·검증·커밋 → 스타터 CI → 4-1~4-3.
+- 전환 결과 (2026-12-23):
+  - template-builder: base `.gitlab-ci.yml`에 `include: - local: '.gitlab/ci/*.yml'`, stages `[install, check, test, build, docker, migrate, deploy]`. 숨은 작업 `.pnpm`을 **`.gitlab/ci/00-common.yml`**로 옮김(와일드카드 0개 매칭 대비로 항상 파일 하나, 고치지 않는 파일). 조각·팀 작업은 `.gitlab/ci/<id>.yml` + `extends: .pnpm`, 팀 배포는 `stage: deploy`. README "CI 구조" 소절, AGENTS/CLAUDE.md 한 줄, `.dockerignore`에 `.gitlab`. YAML 파싱 확인. 미확인: GitLab의 와일드카드 include·include 파일의 숨은 작업 extends·빈 단계 무시(문서 기억 기반, CI Lint 미실행).
+  - feature-builder db: `files/.gitlab-ci.yml` 삭제, `files/.gitlab/ci/db.yml`(migrate 작업만, 본문은 이전과 동일). readme가 새 위치와 deploy 붙이는 법 안내. 조각 경로 9개 중 base와 겹침 0. → "3 db 결과"의 "base `.gitlab-ci.yml`을 바꾸면 db 사본도 고친다" 주의는 **폐기**.
+  - generator-engineer: 조각이 base 경로(대소문자 무시)·병합 파일(`package.json`·`.env.example`·`README.md`)·`.wiax/starter.json`에 쓰면 `invalid-template`(summary 고정 문구·경로 없음, details `<id>: <경로>`, 위반 모아 한 번에). 검사 시점: `loadTemplates`(빌드 묶기·CLI `--templates`), `parseTemplateBundle`, `generateFiles`(켜진 조각). 공개 API `MERGED_PATHS`·`featureOverwrites`·`assertFeaturesAddOnly`. 조각끼리 같은 새 경로·같은 바이트 허용은 그대로. 확인: starter-core check·test 143(스냅샷 4개 갱신, 예상 목록과 일치), build "base 32파일, 조각 4개(auth, db, grid, log)", create-dashboard 20+1건너뜀, starter 44. 종단: 기본·`db` 생성의 CI 파일이 템플릿과 바이트 동일, yaml로 include 합쳐 extends·needs·stage 해석 확인. 미확인: 실제 GitLab, 생성 앱 install·build.
+- **4-2 담당**: 새 에이전트 `skill-builder`(`.claude/agents/skill-builder.md`). `feature-builder` 지침도 "새 파일만" 규칙으로 갱신.
+
 ## 남은 문제
 
 - ~~core `DatasetError` 절대 경로 노출~~ → 보안 M3로 수정(2026-12-22): 응답 메시지에 경로·내용·값 없음, 원래 오류는 `error.cause`(`{ path, error }`, 계약 위반은 ZodError). 파일 없음·읽기 실패 503, JSON 깨짐·최상위 비객체 502. `num` 메시지는 값 제외. changeset `dataset-error-no-leak`(core patch).
@@ -182,3 +360,8 @@
 - 레지스트리 실제 주소: 준비되면 반영.
 - (낮음) 스타터 웹 클라이언트 번들의 zod: starter-core 패턴 상수를 zod 없는 모듈로 분리하면 약 24KB(gzip) 감소.
 - 스타터 웹 요청 빈도 제한(보안 L3): 배포 시 Nginx `limit_req`.
+- ~~조각 "새 파일만" 전환~~: 3단계 보안 점검·stage3 검증으로 확인(2026-12-23).
+- 부서 앱 하위 도메인 분리(보안 M3): 사용자 결정으로 나중에. 지금은 같은 출처 + 보안 헤더·문서 경고.
+- 3단계 미확인: 실제 GitLab CI(include 와일드카드·environment 변수), 실제 Google 로그인(사용자가 스타터 웹·생성 앱에서 확인)·BigQuery·Sheets·Chat, 브라우저 화면(CSP·메뉴·클라이언트 handleError), Linux, 레지스트리 설치, 컨테이너 안 DB·로그인, cron·compose 배치 배포, batch 성공 경로.
+- (낮음) 로그 파일 오류 줄의 `at=file:///...` 서버 경로: 사내 로그 수집기로 보낼 때 노출 여부 검토.
+- 단일 기능 조합의 런타임 점검은 default·full만(나머지는 install·check·build·test까지).

@@ -153,6 +153,7 @@ describe('metadata source', () => {
     const meta = await createMetadataSource(lookup)();
     expect(meta.features).toEqual(defaultMetadata.features);
     expect(meta.starterVersion).toBe(defaultMetadata.starterVersion);
-    expect(Object.values(meta.packages)).toEqual(['^0.5.0', '^0.5.0']);
+    expect(Object.keys(meta.packages)).toEqual(Object.keys(defaultMetadata.packages));
+    expect(Object.values(meta.packages).every((v) => v === '^0.5.0')).toBe(true);
   });
 });

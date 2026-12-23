@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "sveltekit-superforms": "^3.1.0"
+  },
+  "readme": "`/targets` 화면에 월별 목표 입력 예시가 생기고 위쪽 메뉴에 `목표 입력` 링크가 붙습니다. 위에는 한 달 목표를 고치는 폼, 아래에는 `app.kpi_targets`(DB 기능의 첫 마이그레이션에 이미 있음)에 입력된 목표 목록이 보입니다. 보기는 로그인한 모든 사용자, 저장은 관리자만입니다(`src/lib/crud/targets.ts`의 `EDIT_ROLES`를 `['user', 'admin']`으로 바꾸면 모두 저장할 수 있습니다). 폼은 `sveltekit-superforms`와 Zod 계약 `targetSchema`(`src/lib/crud/targets.ts`)를 써서 브라우저와 서버에서 같은 규칙으로 검증하고, 자바스크립트가 꺼져 있어도 일반 폼으로 동작합니다. 저장(`src/lib/server/crud/targets.ts`의 `saveTarget`)은 한 트랜잭션에서 행을 잠그고 화면이 읽은 `version`과 비교한 뒤 `UPDATE … WHERE month = ? AND version = ?`로 `version`을 1 올립니다. 그 사이 다른 사람이 먼저 고쳤으면 아무것도 쓰지 않고 409와 함께 \"다른 사람이 먼저 고쳤습니다\"를 보여 줍니다. 같은 트랜잭션에서 `recordAudit`로 `audit.events`에 누가(`locals.user.id`, 이메일 아님) 무엇을 바꿨는지 전후 값을 남기므로 저장이 실패하면 기록도 함께 되돌아갑니다. 저장에 성공하면 `dashboard.invalidate('sample')`로 홈 화면 데이터셋의 서버 캐시를 비웁니다. DB 오류는 서버 콘솔에 `[crud]` 한 줄(`database.describe`로 연결 정보·값을 가린 요약)로 남고 화면에는 일반 문구만 보입니다. 새 입력 화면을 만들 때는 이 세 파일(계약·저장·화면)을 본떠 테이블만 바꾸고, 테이블을 더하면 DB 절의 `pnpm db:generate`로 마이그레이션을 만듭니다."
+}

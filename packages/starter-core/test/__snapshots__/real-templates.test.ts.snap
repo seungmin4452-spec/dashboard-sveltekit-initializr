@@ -1,19 +1,19 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`실제 템플릿 (기본 메타데이터, 기능 없음) > README 끝 (기능이 없으면 "켜진 기능" 절이 없다) 1`] = `
-"src/hooks.server.ts           HTML·JSON 응답 압축
-\`\`\`
+"
+- \`.gitlab-ci.yml\`: 단계 선언(\`install → check → test → build → docker → migrate → deploy\`)과 기본 작업. \`.gitlab/ci/*.yml\`을 \`include\`한다.
+- \`.gitlab/ci/00-common.yml\`: 공통 숨은 작업 \`.pnpm\`(pnpm 설치·캐시). 고치지 않는다.
+- 작업을 더할 때는 기존 파일을 고치지 말고 \`.gitlab/ci/<이름>.yml\`을 새로 만든다. pnpm이 필요하면 \`extends: .pnpm\`. 서버 배포는 \`stage: deploy\`.
+- DB 기능을 켜면 \`.gitlab/ci/db.yml\`의 마이그레이션 작업(\`stage: migrate\`)이 deploy 앞에 돈다.
+- 배포 비밀(\`DATABASE_URL\`, \`GOOGLE_CLIENT_SECRET\`, 웹훅 주소 등)은 Settings → CI/CD → Variables에 Masked·Protected로, **Environment scope를 \`production\` 같은 환경으로 좁혀** 등록한다. 그 값을 쓰는 migrate·deploy 작업에만 \`environment: production\`을 두면 install·check·test·build 등 다른 작업에는 노출되지 않는다.
 
-새 데이터셋 추가: \`contracts.ts\`에 계약 → \`fixture.ts\`에 가상 데이터 → \`dashboard.ts\` 설명 등록 → \`model.ts\`에 계산과 시험 → 화면.
+## 보안 주의
 
-## 배포 (Docker)
-
-\`\`\`sh
-docker build --secret id=npm_token,env=NPM_TOKEN -t feed-dashboard .
-docker run -p 3000:3000 feed-dashboard    # http://localhost:3000/feed/
-\`\`\`
-
-CI에서는 \`NPM_TOKEN\`에 \`CI_JOB_TOKEN\`을 쓴다. \`@wiax\` 레지스트리 프로젝트의 Job token 허용 목록에 이 저장소를 추가해야 한다. 이미지는 GitLab 컨테이너 레지스트리(\`$CI_REGISTRY_IMAGE\`)에 커밋 SHA와 브랜치 이름 태그로 올라간다.
+- 부서 앱들은 같은 도메인(같은 출처)에서 경로(\`/<slug>/\`)로만 나뉜다. 그래서 한 앱의 XSS나 오염된 의존성은 같은 도메인의 다른 앱 세션에도 영향을 준다. 한 앱의 XSS는 모든 앱의 문제다.
+- 화면에서 \`{@html}\`을 쓰지 않는다. 의존성은 꼭 필요할 때만, 관리가 잘 되는 패키지로 신중하게 추가한다.
+- 모든 응답에 \`X-Frame-Options: DENY\`, \`X-Content-Type-Options: nosniff\`, \`Referrer-Policy: same-origin\` 헤더가 붙는다(\`src/hooks.server.ts\`, 이미 정한 값은 덮지 않음).
+- GCP 서비스 계정 키 파일 등 비밀 파일은 저장소 폴더 밖에 두고 경로만 환경 변수로 준다. \`.gitignore\`·\`.dockerignore\`가 막아 주지만 저장소 안에 두지 않는 것이 원칙이다.
 
 ## 스타터 정보
 
@@ -52,7 +52,7 @@ exports[`실제 템플릿 (기본 메타데이터, 기능 없음) > package.json
   },
   "devDependencies": {
     "@sveltejs/adapter-node": "^6.0.8",
-    "@sveltejs/kit": "^3.6.0",
+    "@sveltejs/kit": "^3.7.0",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@types/node": "^22.20.8",
     "svelte": "^5.63.0",
@@ -98,31 +98,36 @@ export default defineConfig(({ mode }) => {
 
 exports[`실제 템플릿 (기본 메타데이터, 기능 없음) > 모든 파일의 내용 해시 (어느 파일이 바뀌어도 알아챈다, .wiax/starter.json 제외) 1`] = `
 {
-  ".dockerignore": "c43e64877e2694fb",
+  ".dockerignore": "8fddf54c6fd97be9",
   ".env.example": "3a7e74b093679603",
   ".gitignore": "d786656735d87e9b",
-  ".gitlab-ci.yml": "904d4c300cb9e95d",
+  ".gitlab-ci.yml": "4430de002fae6d25",
+  ".gitlab/ci/00-common.yml": "522ea8f404192110",
   ".npmrc": "5351ed074625c895",
-  "AGENTS.md": "41bf230afd190d4d",
-  "CLAUDE.md": "41bf230afd190d4d",
-  "Dockerfile": "fb85f85421dbac23",
-  "README.md": "c6aeac63554a91ba",
-  "package.json": "b9e1ae6a4c6705a7",
-  "src/app.d.ts": "e64b863c79643744",
-  "src/app.html": "1f55f955b73682f9",
-  "src/hooks.server.ts": "529a09c3adaffa57",
+  "AGENTS.md": "bea9789cb268866a",
+  "CLAUDE.md": "bea9789cb268866a",
+  "Dockerfile": "e7fdb32f4926ce64",
+  "README.md": "f13b73c59cc37774",
+  "package.json": "f0e4c606cf4e6cb9",
+  "src/app.d.ts": "7f435f31648a6d79",
+  "src/app.html": "43c1262779161aaf",
+  "src/hooks.client.ts": "a40c6206d01216bb",
+  "src/hooks.server.ts": "f793cec2c87bef0c",
   "src/lib/contracts.ts": "c00618a00bdd7ac1",
+  "src/lib/extensions.test.ts": "221b3af04dede1c2",
+  "src/lib/extensions.ts": "ccab54c15722e173",
   "src/lib/model.test.ts": "c2b69e469be10014",
   "src/lib/model.ts": "bb0118f169bb6275",
   "src/lib/server/dashboard.ts": "0f60ed823d7761d7",
   "src/lib/server/fixture.ts": "00a204b7e36e7f84",
   "src/routes/+error.svelte": "5fc4d5ccb5d81371",
-  "src/routes/+layout.svelte": "4fef667c816b70e4",
-  "src/routes/+page.server.ts": "9fb610858999fef2",
+  "src/routes/+layout.svelte": "37266643dcba5080",
+  "src/routes/+page.server.ts": "0807f698511d8ec4",
   "src/routes/+page.svelte": "859bae57503851bf",
   "src/routes/api/datasets/+server.ts": "e30d2b2b3c20dce9",
-  "src/routes/api/datasets/[id]/+server.ts": "d8eab9519ae8ba17",
+  "src/routes/api/datasets/[id]/+server.ts": "f48499a43232cce3",
   "src/routes/health/+server.ts": "97ec97ccb8a6b337",
+  "static/favicon.svg": "6f1983a1f9b03b87",
   "tsconfig.json": "3f0a41056393408f",
   "vite.config.ts": "5cec290ae18ea363",
 }
@@ -134,6 +139,7 @@ exports[`실제 템플릿 (기본 메타데이터, 기능 없음) > 파일 목�
   ".env.example",
   ".gitignore",
   ".gitlab-ci.yml",
+  ".gitlab/ci/00-common.yml",
   ".npmrc",
   ".wiax/starter.json",
   "AGENTS.md",
@@ -143,8 +149,11 @@ exports[`실제 템플릿 (기본 메타데이터, 기능 없음) > 파일 목�
   "package.json",
   "src/app.d.ts",
   "src/app.html",
+  "src/hooks.client.ts",
   "src/hooks.server.ts",
   "src/lib/contracts.ts",
+  "src/lib/extensions.test.ts",
+  "src/lib/extensions.ts",
   "src/lib/model.test.ts",
   "src/lib/model.ts",
   "src/lib/server/dashboard.ts",
@@ -156,6 +165,7 @@ exports[`실제 템플릿 (기본 메타데이터, 기능 없음) > 파일 목�
   "src/routes/api/datasets/+server.ts",
   "src/routes/api/datasets/[id]/+server.ts",
   "src/routes/health/+server.ts",
+  "static/favicon.svg",
   "tsconfig.json",
   "vite.config.ts",
 ]

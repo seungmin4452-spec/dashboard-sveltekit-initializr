@@ -1,9 +1,14 @@
-# 대시보드 CI: install → check → test → build → docker
+# 대시보드 CI: install → check → test → build → docker (→ migrate → deploy)
+# 공통 정의(.pnpm)와 기능·팀 작업은 .gitlab/ci/*.yml 에 있다(아래 include). 작업을 더할 때는 이 파일 대신 그 폴더에 새 파일을 둔다.
 # 레지스트리 토큰은 CI 변수만 쓴다. 저장소·이 파일에 토큰을 적지 않는다.
 #   NPM_TOKEN: @wiax 패키지 읽기 (기본은 CI_JOB_TOKEN. 레지스트리 프로젝트의 Job token 허용 목록에 이 프로젝트를 추가)
 #   CI_REGISTRY_*: GitLab 컨테이너 레지스트리 (GitLab 이 자동으로 준다)
 
-stages: [install, check, test, build, docker]
+# migrate·deploy 는 기능 조각·팀이 작업을 넣을 자리다. 작업이 없는 단계는 GitLab 이 건너뛴다.
+stages: [install, check, test, build, docker, migrate, deploy]
+
+include:
+  - local: '.gitlab/ci/*.yml'
 
 variables:
   NPM_TOKEN: $CI_JOB_TOKEN
@@ -11,17 +16,6 @@ variables:
 
 default:
   image: node:22-alpine
-
-.pnpm:
-  before_script:
-    - corepack enable
-    - pnpm config set store-dir "$PNPM_STORE_DIR"
-    - pnpm install --frozen-lockfile
-  cache:
-    key:
-      files: [pnpm-lock.yaml]
-    paths: [.pnpm-store/]
-    policy: pull
 
 install:
   stage: install
@@ -67,4 +61,6 @@ docker:
     - docker build --secret id=npm_token,env=NPM_TOKEN -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA" -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG" .
     - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
     - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG"
-  # 배포(서버에서 새 이미지로 컨테이너 교체)는 팀 인프라에 맞춰 이 뒤에 작업을 추가한다.
+
+# 팀 배포 작업(서버에서 새 이미지로 컨테이너 교체)은 이 파일을 고치지 말고 .gitlab/ci/ 아래 새 파일(stage: deploy)로 추가한다.
+# db 기능을 켜면 .gitlab/ci/db.yml 의 migrate 작업이 docker 다음, deploy 앞에 돈다.

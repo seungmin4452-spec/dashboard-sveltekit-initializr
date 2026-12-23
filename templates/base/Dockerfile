@@ -29,6 +29,8 @@ ENV BASE_PATH=$BASE_PATH
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/build ./build
 COPY package.json ./
+# 로그 폴더(logs/). node 사용자가 쓸 수 있게 만들어 두며, 볼륨을 연결해도 된다
+RUN mkdir -p /app/logs && chown node:node /app/logs
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \

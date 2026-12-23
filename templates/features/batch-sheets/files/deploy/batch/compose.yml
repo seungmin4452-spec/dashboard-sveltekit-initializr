@@ -1,0 +1,29 @@
+# 배치 컨테이너 (docker compose 예시). 웹과 같은 이미지를 명령만 바꿔 한 번 돌리고 끝낸다.
+#
+#   docker compose -f deploy/batch/compose.yml run --rm batch                    # 모든 작업
+#   docker compose -f deploy/batch/compose.yml run --rm batch <작업 이름>        # 작업 하나 (src/lib/server/batch/jobs/<작업 이름>.ts)
+#
+# 배치 서버에 미리 둘 것 (둘 다 저장소 체크아웃 밖에 두고, 저장소·이미지에 넣지 않는다)
+#   - 환경 파일       : 경로를 BATCH_ENV_FILE 로. DATABASE_URL, 원천 식별자, CHAT_WEBHOOK_URL 등 (.env.example 의 배치 키 참고)
+#   - 서비스 계정 파일 : 경로를 GCP_SA_FILE 로. 컨테이너 사용자(node, uid 1000)만 읽을 수 있게 권한을 준다
+#
+# 종료 코드: 0 성공, 1 실패, 2 같은 작업이 이미 돌고 있어 건너뜀. 로그는 stdout/stderr 에 JSON 한 줄씩.
+services:
+  batch:
+    # 웹과 같은 이미지·태그 (예: CI 가 올린 레지스트리 주소:커밋 태그)
+    image: ${DASHBOARD_IMAGE:?DASHBOARD_IMAGE 에 웹과 같은 이미지 주소를 넣으세요}
+    entrypoint: ["node", "build", "--batch"]
+    command: []
+    env_file: ${BATCH_ENV_FILE:?BATCH_ENV_FILE 에 배치 서버의 환경 파일 경로를 넣으세요}
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/gcp-service-account
+    secrets:
+      - gcp-service-account
+    # 웹용 HEALTHCHECK 는 배치에 맞지 않는다
+    healthcheck:
+      disable: true
+    restart: "no"
+
+secrets:
+  gcp-service-account:
+    file: ${GCP_SA_FILE:?GCP_SA_FILE 에 배치 서버의 서비스 계정 파일 경로를 넣으세요}

@@ -1,0 +1,19 @@
+{
+  "dependencies": {
+    "@wiax/dashboard-db": "^0.1.0",
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11"
+  },
+  "scripts": {
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "wiax-db-migrate"
+  },
+  "env": [
+    { "key": "DATABASE_URL", "description": "Postgres 연결 문자열 (postgres://사용자:비밀번호@호스트:5432/DB이름). 앱(DB·로그인 기능)과 pnpm db:migrate 가 함께 쓴다. 값은 .env·CI 변수에만 두고 커밋하지 않는다" }
+  ],
+  "readme": "Postgres를 씁니다. 연결은 `DATABASE_URL` 하나이고, 서버 코드는 `#lib/server/db/index.ts`의 `database`(Drizzle `database.db`)만 씁니다. 테이블은 `src/lib/server/db/schema.ts`에 있습니다: 공용 스키마(`staging`·`mart`·`app`·`auth`·`audit`, 로그인용 `auth.users`·`auth.sessions`, 감사 기록 `audit.events`)는 `@wiax/dashboard-db`가 정하고, 이 앱의 예시 테이블은 `staging.sample`(배치 적재) → `mart.sample`(화면이 읽음), `app.kpi_targets`(화면에서 입력)입니다. 데이터셋을 DB에서 읽으려면 `src/lib/server/db/source.ts`의 `martSource`를 `src/lib/server/dashboard.ts`의 원천으로 연결하세요(파일 안 주석 참고). 테이블을 바꾸면 `pnpm db:generate`로 `drizzle/`에 새 마이그레이션 SQL을 만들어 검토 후 커밋합니다. 마이그레이션은 GitLab CI 기본 브랜치의 `migrate` 작업(`.gitlab/ci/db.yml`, docker 다음, 배포 직전)에서만 `pnpm db:migrate`로 적용되고, 실패하면 이후 배포 작업이 돌지 않습니다. 팀의 배포 작업은 `.gitlab/ci/`에 파일을 더해 `stage: deploy`, `needs: [migrate]`로 붙입니다. CI 변수 `DATABASE_URL`(Masked·Protected)이 필요합니다. 이 변수는 Environment scope를 `production`으로 좁혀 등록하세요. `migrate` 작업에는 `environment: production`이 있고, 팀의 deploy 작업에도 같은 값을 두면 다른 작업에는 노출되지 않습니다. 앱 컨테이너는 시작할 때 마이그레이션을 돌리지 않습니다. 조직 DB는 DB 관리자가 만들고 앱 계정에 그 DB의 CREATE 권한을 줍니다. 마이그레이션은 DB를 만들지 않고 그 안에 스키마(`CREATE SCHEMA IF NOT EXISTS`)와 테이블만 만들며, 적용 기록은 `drizzle.__drizzle_migrations`에 남아 두 번 돌려도 안전합니다. 로컬에서 해 보려면 Docker로 이 PC에서만 열리는 Postgres를 띄웁니다: `docker run -d --name dashboard-pg -p 127.0.0.1:5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=<조직 DB 이름> postgres:17-alpine` → `.env`에 `DATABASE_URL=postgres://postgres@127.0.0.1:5432/<조직 DB 이름>` → `pnpm db:migrate`. 이 컨테이너는 비밀번호 없이 열리므로 로컬 시험에만 쓰고 끝나면 `docker rm -f dashboard-pg`로 지웁니다."
+}

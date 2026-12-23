@@ -89,9 +89,9 @@ describe('generateFiles: 기능 조각', () => {
     expect(view(files)).toMatchSnapshot();
   });
 
-  it('조각이 같은 경로를 덮어쓰고 새 파일을 더한다 (토큰 치환 포함)', () => {
+  it('조각은 새 파일을 더하고 base 파일은 그대로 둔다 (토큰 치환 포함)', () => {
     const files = gen(['alpha', 'beta']);
-    expect(text(files, 'src/lib/info.ts')).toBe("export const slug = 'feed';\nexport const alpha = true;\n");
+    expect(text(files, 'src/lib/info.ts')).toBe("export const slug = 'feed';\nexport const orgDb = 'feed';\n");
     expect(text(files, 'src/lib/alpha.ts')).toBe("export const alphaDb = 'feed';\n");
     expect(text(files, 'src/routes/beta/+page.svelte')).toBe('<h1>사료영업본부 베타</h1>\n');
   });
@@ -138,10 +138,321 @@ describe('generateFiles: 기능 조각', () => {
     expect(JSON.parse(text(files, '.wiax/starter.json')).features).toEqual(['beta']);
   });
 
-  it('조각 순서는 메타데이터 순서 (뒤 조각이 이김)', () => {
+});
+
+describe('generateFiles: 조각은 새 파일만 더한다 (4단계 결정)', () => {
+  const featureOf = (t: TemplateSet, id: string) => t.features[id] as TemplateSet['features'][string];
+  const SUMMARY = '기능 조각이 base 템플릿에 있는 파일에 씁니다. 조각은 새 파일만 더할 수 있습니다.';
+  /** 실제 base 경로를 흉내 낸 base 파일을 더한다. */
+  const withBase = (t: TemplateSet, ...paths: string[]) => {
+    for (const path of paths) t.base.push({ path, content: `# base ${path}\n` });
+    return t;
+  };
+
+  it('base에 있는 경로(.gitlab-ci.yml, src/hooks.server.ts)에 쓰면 invalid-template (summary에 경로 없음)', () => {
+    for (const path of ['.gitlab-ci.yml', 'src/hooks.server.ts', 'src/lib/info.ts', 'static/logo.png']) {
+      const t = withBase(fixtureTemplates(), '.gitlab-ci.yml', 'src/hooks.server.ts');
+      featureOf(t, 'beta').files.push({ path, content: 'overwrite\n' });
+      const e = errorOf(() => gen(['beta'], t));
+      expect(e.code, path).toBe('invalid-template');
+      expect(e.summary).toBe(SUMMARY);
+      expect(e.summary).not.toContain(path);
+      expect(e.details).toEqual([`beta: ${path}`]);
+      expect(e.message).toContain(`beta: ${path}`);
+    }
+  });
+
+  it('base와 내용이 같아도 오류 (덮어쓰기 자체를 막는다)', () => {
     const t = fixtureTemplates();
-    (t.features.beta as TemplateSet['features'][string]).files.push({ path: 'src/lib/alpha.ts', content: 'beta wins\n' });
-    expect(text(gen(['beta', 'alpha'], t), 'src/lib/alpha.ts')).toBe('beta wins\n');
+    featureOf(t, 'beta').files.push({ path: 'src/lib/info.ts', content: "export const slug = '__DASH_SLUG__';\nexport const orgDb = '__ORG_DB__';\n" });
+    expect(errorOf(() => gen(['beta'], t)).code).toBe('invalid-template');
+  });
+
+  it('대소문자만 다른 경로도 오류 (details에 base 경로도)', () => {
+    for (const path of ['.GitLab-CI.yml', 'SRC/hooks.server.ts', 'src/Hooks.Server.ts', 'Src/Lib/Info.TS']) {
+      const t = withBase(fixtureTemplates(), '.gitlab-ci.yml', 'src/hooks.server.ts');
+      featureOf(t, 'beta').files.push({ path, content: 'x\n' });
+      const e = errorOf(() => gen(['beta'], t));
+      expect(e.code, path).toBe('invalid-template');
+      expect(e.summary).toBe(SUMMARY);
+      expect(e.details).toHaveLength(1);
+      expect(e.details[0]).toMatch(new RegExp(`^beta: ${path.replace(/[.]/g, '\\.')} \\(base의 .+와\\(과\\) 대소문자만 다름\\)$`));
+    }
+  });
+
+  it('병합 파일(package.json, .env.example, README.md)은 base에 없어도 조각 files에 두면 오류', () => {
+    for (const path of ['package.json', '.env.example', 'README.md', 'readme.md', 'Package.json']) {
+      const t = fixtureTemplates();
+      t.base = t.base.filter((f) => f.path !== '.env.example' && f.path !== 'README.md');
+      featureOf(t, 'beta').files.push({ path, content: '{}\n' });
+      const e = errorOf(() => gen(['beta'], t));
+      expect(e.code, path).toBe('invalid-template');
+      expect(e.details[0]).toContain(`beta: ${path}`);
+    }
+  });
+
+  it('여러 조각·여러 경로의 위반을 한 번에 모은다', () => {
+    const t = withBase(fixtureTemplates(), '.gitlab-ci.yml');
+    featureOf(t, 'alpha').files.push({ path: '.gitlab-ci.yml', content: 'a\n' });
+    featureOf(t, 'beta').files.push({ path: 'README.md', content: 'b\n' }, { path: 'src/app.html', content: 'c\n' });
+    expect(errorOf(() => gen(['alpha', 'beta'], t)).details).toEqual([
+      'alpha: .gitlab-ci.yml',
+      'beta: README.md',
+      'beta: src/app.html',
+    ]);
+  });
+
+  it('새 경로는 통과 (.gitlab/ci/<id>.yml, hooks 폴더)', () => {
+    const t = withBase(fixtureTemplates(), '.gitlab-ci.yml', '.gitlab/ci/00-common.yml', 'src/hooks.server.ts');
+    featureOf(t, 'beta').files.push(
+      { path: '.gitlab/ci/beta.yml', content: 'migrate:\n  stage: migrate\n' },
+      { path: 'src/lib/server/hooks/20-beta.ts', content: 'export const handle = undefined;\n' },
+    );
+    const files = gen(['beta'], t);
+    expect(text(files, '.gitlab/ci/beta.yml')).toBe('migrate:\n  stage: migrate\n');
+    expect(text(files, '.gitlab-ci.yml')).toBe('# base .gitlab-ci.yml\n');
+    expect(text(files, '.gitlab/ci/00-common.yml')).toBe('# base .gitlab/ci/00-common.yml\n');
+    expect(files.some((f) => f.path === 'src/lib/server/hooks/20-beta.ts')).toBe(true);
+  });
+
+  it('켜지지 않은 조각의 위반은 generateFiles에서 문제 삼지 않는다 (묶음 검사는 loadTemplates·parseTemplateBundle)', () => {
+    const t = fixtureTemplates();
+    featureOf(t, 'beta').files.push({ path: 'src/lib/info.ts', content: 'x\n' });
+    expect(() => gen(['alpha'], t)).not.toThrow();
+  });
+});
+
+describe('generateFiles: 조각 경로 규칙 (3단계 보안 L2)', () => {
+  const featureOf = (t: TemplateSet, id: string) => t.features[id] as TemplateSet['features'][string];
+  const SUMMARY =
+    '기능 조각 파일 경로가 규칙에 맞지 않습니다. (ASCII 허용 문자만, ~숫자 짧은 이름 금지, 파일과 폴더 이름 겹침 금지)';
+
+  it('ASCII 허용 목록 밖 문자·8.3 짧은 이름은 invalid-template (summary에 경로 없음)', () => {
+    for (const path of [
+      'src/routes/한글/+page.svelte', 'src/lib/a b.ts', 'src/lib/a~b.ts', 'src/lib/a$b.ts', "src/lib/a'b.ts",
+      'src/lib/a,b.ts', 'src/lib/a#b.ts', 'src/lib/a%20b.ts', 'src/lib/a=b.ts', 'src/lib/é.ts', 'src/lib/ａ.ts',
+      'src/APP~1.HTM', 'SRC~1/lib/x.ts', 'src/lib/progra~12/x.ts',
+    ]) {
+      const t = fixtureTemplates();
+      featureOf(t, 'beta').files.push({ path, content: 'x\n' });
+      const e = errorOf(() => gen(['beta'], t));
+      expect(e.code, path).toBe('invalid-template');
+      expect(e.summary).toBe(SUMMARY);
+      expect(e.summary).not.toContain(path);
+      expect(e.details).toHaveLength(1);
+      expect(e.details[0]).toContain(`beta: ${JSON.stringify(path)} (`);
+    }
+  });
+
+  it('SvelteKit 경로 문자([id], (group), +page, @, .)는 통과', () => {
+    const t = fixtureTemplates();
+    featureOf(t, 'beta').files.push(
+      { path: 'src/routes/(app)/items/[id]/+page.svelte', content: 'x\n' },
+      { path: 'src/routes/[[lang]]/[...rest]/+page@.svelte', content: 'x\n' },
+      { path: 'src/lib/a_b-c.d.ts', content: 'x\n' },
+    );
+    expect(() => gen(['beta'], t)).not.toThrow();
+  });
+
+  it('base 파일을 폴더처럼 쓰면 오류 (대소문자 무시)', () => {
+    for (const path of ['src/lib/info.ts/evil.ts', 'SRC/LIB/INFO.TS/x/y.ts', 'package.json/x', '.wiax/starter.json/x', 'README.md/a']) {
+      const t = fixtureTemplates();
+      featureOf(t, 'beta').files.push({ path, content: 'x\n' });
+      const e = errorOf(() => gen(['beta'], t));
+      expect(e.code, path).toBe('invalid-template');
+      expect(e.summary).toBe(SUMMARY);
+      expect(e.details[0]).toMatch(/^beta: ".+" \(base의 파일 .+을\(를\) 폴더로 씀\)$/);
+    }
+  });
+
+  it('base 폴더 이름과 같은 파일이면 오류 (src, src/lib, .wiax)', () => {
+    for (const path of ['src', 'src/lib', 'Src/Lib', '.wiax', 'static']) {
+      const t = fixtureTemplates();
+      featureOf(t, 'beta').files.push({ path, content: 'x\n' });
+      const e = errorOf(() => gen(['beta'], t));
+      expect(e.code, path).toBe('invalid-template');
+      expect(e.details).toContainEqual(
+        expect.stringMatching(new RegExp(`^beta: ${JSON.stringify(path)} \\((base|beta)의 .+가 이 이름을 폴더로 씀\\)$`)),
+      );
+    }
+  });
+
+  it('켜진 다른 조각의 파일을 폴더로 쓰거나 그 폴더 이름의 파일이면 오류', () => {
+    const t = fixtureTemplates();
+    featureOf(t, 'beta').files.push({ path: 'src/lib/alpha.ts/x.ts', content: 'x\n' });
+    const e = errorOf(() => gen(['alpha', 'beta'], t));
+    expect(e.code).toBe('invalid-template');
+    expect(e.details).toContain('beta: "src/lib/alpha.ts/x.ts" (alpha의 파일 src/lib/alpha.ts을(를) 폴더로 씀)');
+    // 한 조각만 켜면 문제없음
+    expect(() => gen(['beta'], t)).not.toThrow();
+  });
+
+  it('assertFeaturesAddOnly(묶음 검사)도 같은 규칙: 켜지지 않은 조각의 경로까지 본다', async () => {
+    const { assertFeaturesAddOnly } = await import('../src/generate.ts');
+    for (const path of ['src/lib/info.ts/evil.ts', 'src', 'src/APP~1.HTM', 'src/한글.ts']) {
+      const t = fixtureTemplates();
+      featureOf(t, 'beta').files.push({ path, content: 'x\n' });
+      expect(() => assertFeaturesAddOnly(t), path).toThrow(expect.objectContaining({ code: 'invalid-template', summary: SUMMARY }));
+    }
+    expect(() => assertFeaturesAddOnly(fixtureTemplates())).not.toThrow();
+  });
+});
+
+describe('generateFiles: 조각끼리 같은 경로 (3-0)', () => {
+  const featureOf = (t: TemplateSet, id: string) => t.features[id] as TemplateSet['features'][string];
+
+  it('같은 경로에 다른 내용이면 dependency-conflict (summary에 경로 없음, details에 두 조각)', () => {
+    const t = fixtureTemplates();
+    featureOf(t, 'beta').files.push({ path: 'src/lib/alpha.ts', content: 'beta version\n' });
+    const e = errorOf(() => gen(['beta', 'alpha'], t));
+    expect(e.code).toBe('dependency-conflict');
+    expect(e.summary).not.toContain('src/');
+    expect(e.summary).not.toContain('alpha.ts');
+    expect(e.details).toEqual(['src/lib/alpha.ts: alpha와(과) beta의 내용이 다릅니다']);
+  });
+
+  it('토큰 치환 뒤 같은 내용이면 허용 (한 번만 들어간다)', () => {
+    const t = fixtureTemplates();
+    featureOf(t, 'alpha').files.push({ path: 'src/lib/shared.ts', content: "export const slug = '__DASH_SLUG__';\n" });
+    featureOf(t, 'beta').files.push({ path: 'src/lib/shared.ts', content: "export const slug = '__DASH_SLUG__';\n" });
+    const files = gen(['alpha', 'beta'], t);
+    expect(files.filter((f) => f.path === 'src/lib/shared.ts')).toHaveLength(1);
+    expect(text(files, 'src/lib/shared.ts')).toBe("export const slug = 'feed';\n");
+  });
+
+  it('두 조각이 base 파일에 같은 내용을 써도 invalid-template (공용 파일 허용은 새 경로에만)', () => {
+    const t = fixtureTemplates();
+    const content = "export const slug = '__DASH_SLUG__';\nexport const shared = true;\n";
+    featureOf(t, 'alpha').files.push({ path: 'src/lib/info.ts', content });
+    featureOf(t, 'beta').files.push({ path: 'src/lib/info.ts', content });
+    const e = errorOf(() => gen(['alpha', 'beta'], t));
+    expect(e.code).toBe('invalid-template');
+    expect(e.details).toEqual(['alpha: src/lib/info.ts', 'beta: src/lib/info.ts']);
+  });
+
+  it('대소문자만 다른 두 새 경로는 invalid-path (기존 겹침 검사)', () => {
+    const t = fixtureTemplates();
+    featureOf(t, 'alpha').files.push({ path: 'src/lib/Shared.ts', content: 'x\n' });
+    featureOf(t, 'beta').files.push({ path: 'src/lib/shared.ts', content: 'x\n' });
+    expect(errorOf(() => gen(['alpha', 'beta'], t)).code).toBe('invalid-path');
+  });
+
+  it('바이너리: 바이트가 같으면 허용, 한 바이트라도 다르면 오류', () => {
+    const same = fixtureTemplates();
+    featureOf(same, 'alpha').files.push({ path: 'static/x.png', content: new Uint8Array([1, 2, 3]) });
+    featureOf(same, 'beta').files.push({ path: 'static/x.png', content: new Uint8Array([1, 2, 3]) });
+    expect(gen(['alpha', 'beta'], same).find((f) => f.path === 'static/x.png')?.content).toEqual(new Uint8Array([1, 2, 3]));
+
+    const diff = fixtureTemplates();
+    featureOf(diff, 'alpha').files.push({ path: 'static/x.png', content: new Uint8Array([1, 2, 3]) });
+    featureOf(diff, 'beta').files.push({ path: 'static/x.png', content: new Uint8Array([1, 2, 4]) });
+    expect(errorOf(() => gen(['alpha', 'beta'], diff)).code).toBe('dependency-conflict');
+  });
+
+  it('충돌하는 기능이 켜지지 않으면 문제없다', () => {
+    const t = fixtureTemplates();
+    featureOf(t, 'beta').files.push({ path: 'src/lib/alpha.ts', content: 'beta version\n' });
+    expect(text(gen(['beta'], t), 'src/lib/alpha.ts')).toBe('beta version\n');
+  });
+});
+
+describe('generateFiles: package.json scripts (3-0)', () => {
+  const withBaseScripts = (t: TemplateSet, scripts: Record<string, string>) => {
+    const pkg = t.base.find((f) => f.path === 'package.json') as GeneratedFile;
+    const parsed = JSON.parse(pkg.content as string);
+    pkg.content = `${JSON.stringify({ ...parsed, scripts }, null, 2)}\n`;
+    return t;
+  };
+  const BASE_SCRIPTS = { dev: 'vite dev', build: 'vite build', test: 'vitest run' };
+
+  it('조각 scripts를 더한다: base 순서 유지, 더한 키는 뒤에 이름순', () => {
+    const t = withBaseScripts(fixtureTemplates(), BASE_SCRIPTS);
+    t.features.alpha = { ...t.features.alpha!, manifest: { ...t.features.alpha!.manifest, scripts: { 'db:migrate': 'drizzle-kit migrate', 'batch:run': 'node batch.js' } } };
+    t.features.beta = { ...t.features.beta!, manifest: { ...t.features.beta!.manifest, scripts: { 'a:first': 'echo a' } } };
+    const pkg = JSON.parse(text(gen(['alpha', 'beta'], t), 'package.json'));
+    expect(Object.keys(pkg.scripts)).toEqual(['dev', 'build', 'test', 'a:first', 'batch:run', 'db:migrate']);
+    expect(pkg.scripts['db:migrate']).toBe('drizzle-kit migrate');
+  });
+
+  it('base에 scripts가 없어도 만든다', () => {
+    const t = fixtureTemplates();
+    t.features.beta = { manifest: { scripts: { 'db:migrate': 'drizzle-kit migrate' } }, files: [] };
+    expect(JSON.parse(text(gen(['beta'], t), 'package.json')).scripts).toEqual({ 'db:migrate': 'drizzle-kit migrate' });
+  });
+
+  it('더한 키가 없으면 package.json scripts를 바꾸지 않는다', () => {
+    const t = withBaseScripts(fixtureTemplates(), { test: 'vitest run', build: 'vite build' });
+    expect(Object.keys(JSON.parse(text(gen(['alpha'], t), 'package.json')).scripts)).toEqual(['test', 'build']);
+  });
+
+  it('base와 같은 키·다른 값이면 dependency-conflict (summary에 경로 없음)', () => {
+    const t = withBaseScripts(fixtureTemplates(), BASE_SCRIPTS);
+    t.features.beta = { manifest: { scripts: { test: 'vitest run --coverage' } }, files: [] };
+    const e = errorOf(() => gen(['beta'], t));
+    expect(e.code).toBe('dependency-conflict');
+    expect(e.summary).toBe('기능 조각의 npm 스크립트(scripts)가 충돌합니다.');
+    expect(e.details).toEqual(['scripts.test: base는 "vitest run", beta는 "vitest run --coverage"']);
+  });
+
+  it('조각끼리 같은 키·다른 값이면 dependency-conflict', () => {
+    const t = fixtureTemplates();
+    t.features.alpha = { ...t.features.alpha!, manifest: { scripts: { 'batch:run': 'node a.js' } } };
+    t.features.beta = { manifest: { scripts: { 'batch:run': 'node b.js' } }, files: [] };
+    const e = errorOf(() => gen(['alpha', 'beta'], t));
+    expect(e.code).toBe('dependency-conflict');
+    expect(e.details).toEqual(['scripts.batch:run: alpha는 "node a.js", beta는 "node b.js"']);
+  });
+
+  it('같은 키·같은 값이면 허용 (base와도, 조각끼리도)', () => {
+    const t = withBaseScripts(fixtureTemplates(), BASE_SCRIPTS);
+    t.features.alpha = { ...t.features.alpha!, manifest: { scripts: { test: 'vitest run', 'batch:run': 'node batch.js' } } };
+    t.features.beta = { manifest: { scripts: { 'batch:run': 'node batch.js' } }, files: [] };
+    const pkg = JSON.parse(text(gen(['alpha', 'beta'], t), 'package.json'));
+    expect(pkg.scripts).toEqual({ ...BASE_SCRIPTS, 'batch:run': 'node batch.js' });
+    expect(Object.keys(pkg.scripts)).toEqual(['dev', 'build', 'test', 'batch:run']);
+  });
+
+  it('scripts 값·키 검사: 빈 값·공백만·줄바꿈·제어 문자·이상한 키는 invalid-template', () => {
+    const bad: Record<string, string>[] = [
+      { x: '' },
+      { x: '   ' },
+      { x: 'a\nb' },
+      { x: 'a\r\nb' },
+      { x: 'a\u2028b' },
+      { x: 'a\u0007b' },
+      { '': 'echo' },
+      { 'a b': 'echo' },
+      { 'a;b': 'echo' },
+      { ':x': 'echo' },
+      { constructor: 'echo' },
+      { [`a${'b'.repeat(64)}`]: 'echo' },
+      // npm 수명 주기 키와 pre*·post* (3단계 보안 L3)
+      ...['preinstall', 'install', 'postinstall', 'prepublish', 'preprepare', 'prepare', 'postprepare', 'prepack',
+        'postpack', 'dependencies', 'pretest', 'postbuild', 'prebuild', 'postdb:migrate', 'Prepare', 'INSTALL',
+        'PostInstall', 'pre', 'post'].map((k) => ({ [k]: 'echo' })),
+    ];
+    for (const scripts of bad) {
+      const t = fixtureTemplates();
+      t.features.beta = { manifest: { scripts }, files: [] };
+      expect(errorOf(() => gen(['beta'], t)).code, JSON.stringify(scripts)).toBe('invalid-template');
+    }
+  });
+
+  it('무난한 스크립트 이름·명령은 통과', () => {
+    const t = fixtureTemplates();
+    t.features.beta = {
+      manifest: { scripts: { 'db:migrate': 'drizzle-kit migrate', 'test.unit': 'vitest run\t--dir src', 'build:pre': 'node x.js && echo ok', B2: 'x', installer: 'x', 'app:prepare': 'x' } },
+      files: [],
+    };
+    expect(() => gen(['beta'], t)).not.toThrow();
+  });
+
+  it('base scripts가 객체가 아니면 invalid-template', () => {
+    const t = fixtureTemplates();
+    const pkg = t.base.find((f) => f.path === 'package.json') as GeneratedFile;
+    pkg.content = `${JSON.stringify({ ...JSON.parse(pkg.content as string), scripts: ['x'] })}\n`;
+    t.features.beta = { manifest: { scripts: { x: 'y' } }, files: [] };
+    expect(errorOf(() => gen(['beta'], t)).code).toBe('invalid-template');
   });
 });
 
@@ -227,10 +538,16 @@ describe('generateFiles: 오류', () => {
     expect(errorOf(() => gen(['beta'], t3)).code).toBe('invalid-template');
   });
 
-  it('조각이 .wiax/starter.json을 덮어쓰면 오류', () => {
+  it('조각이 .wiax/starter.json을 덮어쓰면 오류 (대소문자 변형 포함)', () => {
     const t = fixtureTemplates();
     (t.features.alpha as TemplateSet['features'][string]).files.push({ path: '.wiax/starter.json', content: '{}' });
-    expect(errorOf(() => gen(['alpha'], t)).code).toBe('invalid-template');
+    const e = errorOf(() => gen(['alpha'], t));
+    expect(e.code).toBe('invalid-template');
+    expect(e.summary).toBe('기능 조각이 .wiax/starter.json를 덮어쓸 수 없습니다: alpha');
+
+    const t2 = fixtureTemplates();
+    (t2.features.alpha as TemplateSet['features'][string]).files.push({ path: '.WIAX/Starter.json', content: '{}' });
+    expect(errorOf(() => gen(['alpha'], t2)).code).toBe('invalid-template');
   });
 
   it('base에 package.json이 없으면 오류', () => {

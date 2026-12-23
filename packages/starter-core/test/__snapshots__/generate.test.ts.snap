@@ -138,7 +138,7 @@ BETA_TOKEN=
   "src/lib/alpha.ts": "export const alphaDb = 'feed';
 ",
   "src/lib/info.ts": "export const slug = 'feed';
-export const alpha = true;
+export const orgDb = 'feed';
 ",
   "src/routes/beta/+page.svelte": "<h1>사료영업본부 베타</h1>
 ",

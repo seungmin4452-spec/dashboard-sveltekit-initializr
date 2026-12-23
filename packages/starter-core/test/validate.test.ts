@@ -97,6 +97,18 @@ describe('features', () => {
     expect(issues[0]?.message).toContain('준비 중');
   });
 
+  it('다른 필드 오류와 기능 오류를 함께 돌려준다 (2단계 참고 미결)', () => {
+    const issues = issuesFor(req({ slug: 'api', orgDb: 'Bad', features: ['alpha', 'nope', 'wip'] }));
+    expect(issues.map((i) => i.path)).toEqual([['slug'], ['orgDb'], ['features', 1], ['features', 2]]);
+    expect(issues[3]?.message).toContain('준비 중');
+  });
+
+  it('모양 오류가 있어도 문자열 기능 id는 검사하고, 문자열이 아닌 항목은 한 번만 알린다', () => {
+    const issues = issuesFor({ ...req(), extra: 1, features: [1, 'nope'] });
+    expect(issues.filter((i) => i.path[0] === 'features').map((i) => i.path)).toEqual([['features', 0], ['features', 1]]);
+    expect(issuesFor({ ...req({ slug: 'api' }), features: 'alpha' }).map((i) => i.path)).toEqual([['slug'], ['features']]);
+  });
+
   it('경로 탈출 형태의 기능 id 거부', () => {
     expect(issuesFor(req({ features: ['../alpha'] }))).not.toEqual([]);
   });

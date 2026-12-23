@@ -1,3 +1,5 @@
+import { resolve } from '$app/paths';
+import { createStarterAuth } from './auth.ts';
 import { createMetadataSource } from './metadata.ts';
 import { createRegistryLookup } from './registry.ts';
 import { createService } from './service.ts';
@@ -12,3 +14,8 @@ export const registry = createRegistryLookup({
 export const getMetadata = createMetadataSource(registry);
 
 export const service = createService({ metadata: getMetadata, templates: bundledTemplates });
+
+/** 로그인 (STARTER_AUTH=google 일 때만). base 경로는 resolve 가 상대 경로를 줄 수 있어 요청 주소 기준으로 푼다 */
+export const starterAuth = createStarterAuth(process.env, {
+  basePath: (event) => new URL(resolve('/'), event.url).pathname,
+});

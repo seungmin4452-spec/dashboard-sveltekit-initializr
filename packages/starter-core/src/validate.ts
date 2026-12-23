@@ -29,12 +29,17 @@ export type RequestCheck =
  */
 export function checkRequest(req: unknown, meta: StarterMetadata): RequestCheck {
   const result = starterRequestSchema.safeParse(req);
-  if (!result.success) return { ok: false, issues: toIssues(result.error) };
+  const issues: StarterIssue[] = result.success ? [] : toIssues(result.error);
 
-  const request = result.data;
+  // 다른 필드에 오류가 있어도 기능 id 검사 결과를 함께 돌려준다(화면이 모든 필드 옆에 한 번에 보여 주도록).
+  // 문자열이 아닌 항목은 모양 검사가 이미 잡았으므로 건너뛴다.
+  const rawFeatures =
+    req !== null && typeof req === 'object' && Array.isArray((req as { features?: unknown }).features)
+      ? ((req as { features: unknown[] }).features)
+      : [];
   const byId = new Map(meta.features.map((f) => [f.id, f]));
-  const issues: StarterIssue[] = [];
-  request.features.forEach((id, i) => {
+  rawFeatures.forEach((id, i) => {
+    if (typeof id !== 'string') return;
     const def = byId.get(id);
     if (!def) {
       issues.push({ path: ['features', i], message: `알 수 없는 기능입니다: ${id}` });
@@ -42,8 +47,8 @@ export function checkRequest(req: unknown, meta: StarterMetadata): RequestCheck 
       issues.push({ path: ['features', i], message: `준비 중인 기능입니다: ${id} (${def.name})` });
     }
   });
-  if (issues.length > 0) return { ok: false, issues };
-  return { ok: true, request };
+  if (!result.success || issues.length > 0) return { ok: false, issues };
+  return { ok: true, request: result.data };
 }
 
 /** 요청을 검사하고 통과한 값을 돌려준다. 실패하면 `StarterValidationError`. */

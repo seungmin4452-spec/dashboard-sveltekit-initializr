@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { StarterGenerateError } from './errors.ts';
+import { assertFeaturesAddOnly } from './generate.ts';
 import { pathProblem } from './safety.ts';
 import { featureIdSchema, featureManifestSchema, isFeatureId } from './schema.ts';
 import type { FeatureManifest, GeneratedFile, TemplateSet } from './types.ts';
@@ -73,7 +74,8 @@ export function serializeTemplates(set: TemplateSet): string {
 
 /**
  * `serializeTemplates` 결과(문자열 또는 JSON.parse한 객체)를 템플릿 묶음으로 되돌린다. 웹에서 주입할 때 쓴다.
- * 형식(zod), 파일 경로(`pathProblem`), 기능 id, feature.json 내용을 읽는 시점에 검사한다.
+ * 형식(zod), 파일 경로(`pathProblem`), 기능 id, feature.json 내용, 조각의 base 덮어쓰기(`assertFeaturesAddOnly`)를
+ * 읽는 시점에 검사한다.
  */
 export function parseTemplateBundle(input: string | unknown): TemplateSet {
   let raw: unknown = input;
@@ -101,7 +103,7 @@ export function parseTemplateBundle(input: string | unknown): TemplateSet {
     );
   }
   const bundle = parsed.data;
-  return {
+  const set: TemplateSet = {
     base: bundle.base.map((f) => unpack(f, 'base')),
     features: Object.fromEntries(
       Object.entries(bundle.features).map(([id, f]) => [
@@ -110,4 +112,6 @@ export function parseTemplateBundle(input: string | unknown): TemplateSet {
       ]),
     ),
   };
+  assertFeaturesAddOnly(set);
+  return set;
 }

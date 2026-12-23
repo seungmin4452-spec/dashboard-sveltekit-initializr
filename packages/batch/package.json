@@ -1,0 +1,70 @@
+{
+  "name": "@wiax/dashboard-batch",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "배치 파이프라인: 원천 추출 → Zod 계약 검증 → staging COPY → mart 교체(한 트랜잭션) → 감사 기록·알림, advisory lock 동시 실행 방지. BigQuery·Google Sheets 원천 어댑터 (서버 전용)",
+  "license": "UNLICENSED",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./bigquery": {
+      "types": "./dist/bigquery.d.ts",
+      "import": "./dist/bigquery.js",
+      "default": "./dist/bigquery.js"
+    },
+    "./sheets": {
+      "types": "./dist/sheets.d.ts",
+      "import": "./dist/sheets.js",
+      "default": "./dist/sheets.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "prepack": "pnpm run build",
+    "check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "publishConfig": {
+    "registry": "https://gitlab.example.com/api/v4/projects/0/packages/npm/"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "pg-copy-streams": "^7.0.0"
+  },
+  "peerDependencies": {
+    "@google-cloud/bigquery": "^9.7.2",
+    "@googleapis/sheets": "^18.3.0"
+  },
+  "peerDependenciesMeta": {
+    "@google-cloud/bigquery": {
+      "optional": true
+    },
+    "@googleapis/sheets": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@google-cloud/bigquery": "^9.7.2",
+    "@googleapis/sheets": "^18.3.0",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "@types/pg-copy-streams": "^1.2.5",
+    "@wiax/dashboard-core": "workspace:*",
+    "@wiax/dashboard-db": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
+  }
+}

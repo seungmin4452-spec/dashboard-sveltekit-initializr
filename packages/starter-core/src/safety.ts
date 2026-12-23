@@ -33,6 +33,52 @@ export function pathProblem(path: string): string | undefined {
   return undefined;
 }
 
+/** 기능 조각 파일 경로에 쓸 수 있는 문자(ASCII 허용 목록, `/`는 구분자). */
+export const FEATURE_PATH_PATTERN = /^[A-Za-z0-9._@+()[\]/-]+$/;
+/** Windows 8.3 짧은 이름 꼴(`APP~1.HTM`). 긴 이름 파일과 같은 파일을 가리킬 수 있다. */
+const SHORT_NAME = /~[0-9]/;
+
+/**
+ * 기능 조각 파일 경로 검사(심층 방어). `pathProblem`에 더해 ASCII 허용 목록(`A-Z a-z 0-9 . _ @ + ( ) [ ] -`와 `/`)만,
+ * 경로 조각에 `~숫자`(8.3 짧은 이름 꼴) 금지. base 템플릿 경로에는 쓰지 않는다(`pathProblem`만).
+ */
+export function featurePathProblem(path: string): string | undefined {
+  const p = pathProblem(path);
+  if (p) return p;
+  if (path.split('/').some((s) => SHORT_NAME.test(s))) return '8.3 짧은 이름 꼴(~숫자) 경로 조각';
+  if (!FEATURE_PATH_PATTERN.test(path)) return '허용되지 않는 문자(ASCII 영문·숫자·. _ @ + ( ) [ ] -만)';
+  return undefined;
+}
+
+/** `a/b/c` → `['a', 'a/b']` */
+export function parentDirs(path: string): string[] {
+  const segs = path.split('/');
+  const out: string[] = [];
+  for (let i = 1; i < segs.length; i++) out.push(segs.slice(0, i).join('/'));
+  return out;
+}
+
+/**
+ * 파일↔폴더 접두사 충돌. 어떤 파일 경로가 다른 파일의 상위 폴더와 같으면(대소문자 무시) 충돌이다.
+ * 예: `src/lib/extensions.ts`와 `src/lib/extensions.ts/evil.ts`, `src`(파일)와 `src/app.html`.
+ * 돌려주는 줄은 `<파일 경로>: <폴더로 쓰인 경로>`(정렬).
+ */
+export function prefixConflicts(paths: readonly string[]): string[] {
+  const files = new Map<string, string>();
+  for (const p of paths) files.set(p.toLowerCase(), p);
+  const out = new Set<string>();
+  for (const p of paths) {
+    for (const dir of parentDirs(p)) {
+      const hit = files.get(dir.toLowerCase());
+      if (hit !== undefined) out.add(`${JSON.stringify(p)}: ${JSON.stringify(hit)}이(가) 파일인데 폴더로 쓰임`);
+    }
+  }
+  return [...out].sort();
+}
+
+/** drizzle 마이그레이션 SQL에 있으면 데이터 덤프로 보는 문장(대소문자 무시). */
+const SQL_DATA_STATEMENTS = [/\bINSERT\s+INTO\b/i, /\bCOPY\b[^;]{0,4000}?\bFROM\b/i];
+
 const DATA_EXTENSIONS = new Set([
   'csv', 'tsv', 'xls', 'xlsx', 'xlsm', 'parquet', 'sqlite', 'sqlite3', 'db',
   'sql', 'dump', 'bak', 'jsonl', 'ndjson', 'log',
@@ -42,6 +88,20 @@ const SECRET_EXTENSIONS = new Set(['pem', 'key', 'p12', 'pfx', 'jks', 'keystore'
 const SECRET_JSON_NAMES = [/service[-_.]?account/i, /^credentials?\.json$/i, /^client[-_]?secret/i, /^token\.json$/i];
 /** 이 폴더 아래에는 어떤 파일도 두지 않는다 */
 const FORBIDDEN_DIRS = new Set(['data', 'logs']);
+
+/**
+ * Drizzle 마이그레이션 예외(3단계 공유 계약). 데이터 파일 검사(확장자·snapshot 이름)에서만 빠진다.
+ *
+ * - 루트 `drizzle/` 바로 아래 `*.sql`
+ * - `drizzle/meta/` 바로 아래 `*.json` (`_journal.json`, `0000_snapshot.json` 등)
+ *
+ * 금지는 대소문자를 무시해 넓게, 예외는 drizzle-kit이 만드는 그대로(소문자 정확히)만 좁게 인정한다.
+ * 그래서 `Drizzle/x.sql`, `drizzle/X.SQL`, `drizzle/sub/x.sql`, `src/drizzle/x.sql`은 계속 금지다.
+ * 경로·.env·data/·logs/·키·자격 증명 이름·내용(키·토큰·웹훅) 검사는 그대로 적용된다.
+ */
+export function isDrizzleMigrationPath(path: string): boolean {
+  return /^drizzle\/[^/]+\.sql$/.test(path) || /^drizzle\/meta\/[^/]+\.json$/.test(path);
+}
 
 function basename(path: string): string {
   const i = path.lastIndexOf('/');
@@ -99,6 +159,8 @@ function contentProblem(file: GeneratedFile): string | undefined {
  * - 서비스 계정·자격 증명 JSON(이름 또는 내용), 키·인증서 파일
  * - `data/`·`logs/` 아래의 모든 파일
  * - 데이터 파일: csv·tsv·xls(x)·parquet·sqlite·db·sql·dump·bak·jsonl·ndjson·log, 이름에 snapshot이 든 json
+ *   (예외: `isDrizzleMigrationPath` — `drizzle/*.sql`, `drizzle/meta/*.json`. 단 `.sql`에 `INSERT INTO`·`COPY … FROM`이
+ *   있으면 데이터 덤프로 보고 금지)
  * - 압축 파일: zip·gz·tgz·tar·7z·rar 등
  * - 내용에 서비스 계정 키·개인 키·웹훅 주소·토큰, `.npmrc` 인증 값(`${VAR}` 참조 제외)
  */
@@ -113,16 +175,24 @@ export function forbiddenReason(file: GeneratedFile): string | undefined {
   }
   if (dirs.some((d) => FORBIDDEN_DIRS.has(d))) return 'data/·logs/ 아래 파일';
   if (SECRET_EXTENSIONS.has(ext)) return '키·인증서·env 파일';
-  if (DATA_EXTENSIONS.has(ext)) return '데이터 파일';
+  const migration = isDrizzleMigrationPath(file.path);
+  if (DATA_EXTENSIONS.has(ext) && !migration) return '데이터 파일';
+  if (migration && ext === 'sql') {
+    const sql = typeof file.content === 'string' ? file.content : new TextDecoder().decode(file.content);
+    if (SQL_DATA_STATEMENTS.some((re) => re.test(sql))) return '데이터 덤프(INSERT INTO·COPY … FROM)가 든 마이그레이션';
+  }
   if (ARCHIVE_EXTENSIONS.has(ext)) return '압축 파일';
   if (ext === 'json') {
     if (SECRET_JSON_NAMES.some((re) => re.test(name))) return '자격 증명 JSON';
-    if (lower.includes('snapshot')) return 'JSON 스냅샷';
+    if (lower.includes('snapshot') && !migration) return 'JSON 스냅샷';
   }
   return contentProblem(file);
 }
 
-/** 경로·금지 파일을 한꺼번에 검사하고, 하나라도 있으면 `StarterGenerateError`를 던진다. */
+/**
+ * 경로·금지 파일을 한꺼번에 검사하고, 하나라도 있으면 `StarterGenerateError`를 던진다.
+ * 경로 문제(`pathProblem`), 대소문자만 다른 겹침, 파일↔폴더 접두사 충돌(`prefixConflicts`)은 `invalid-path`.
+ */
 export function assertSafeFiles(files: readonly GeneratedFile[]): void {
   const badPaths: string[] = [];
   const forbidden: string[] = [];
@@ -141,6 +211,7 @@ export function assertSafeFiles(files: readonly GeneratedFile[]): void {
     const f = forbiddenReason(file);
     if (f) forbidden.push(`${file.path}: ${f}`);
   }
+  badPaths.push(...prefixConflicts(files.map((f) => f.path)));
   if (badPaths.length > 0) {
     throw new StarterGenerateError('invalid-path', '생성 결과에 허용되지 않는 경로가 있습니다.', badPaths);
   }

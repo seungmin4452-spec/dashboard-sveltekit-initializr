@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { StarterGenerateError } from '../src/errors.ts';
-import { assertSafeFiles, forbiddenReason, pathProblem } from '../src/safety.ts';
+import {
+  assertSafeFiles,
+  featurePathProblem,
+  forbiddenReason,
+  isDrizzleMigrationPath,
+  pathProblem,
+  prefixConflicts,
+} from '../src/safety.ts';
 
 describe('pathProblem', () => {
   it('정상 상대 경로 허용', () => {
@@ -39,6 +46,21 @@ describe('pathProblem', () => {
     for (const p of ['a\u0085b', 'a\u009bb', 'a\u202eb', 'a\u2066b', 'a\u200bb', 'a\u2028b', 'a\ufeffb', 'a\u061cb']) {
       expect(pathProblem(p), JSON.stringify(p)).toBeDefined();
     }
+  });
+});
+
+describe('featurePathProblem (3단계 보안 L2)', () => {
+  it('ASCII 허용 목록·SvelteKit 경로는 통과', () => {
+    for (const p of ['src/routes/(app)/[id]/+page.svelte', '.gitlab/ci/db.yml', 'src/lib/@x/a+b_c-d.ts', 'drizzle/meta/_journal.json']) {
+      expect(featurePathProblem(p), p).toBeUndefined();
+    }
+  });
+
+  it('~숫자·비ASCII·허용 목록 밖 문자·pathProblem 위반은 거부', () => {
+    for (const p of ['APP~1.HTM', 'src/PROGRA~2/x', 'src/한글.ts', 'src/a b.ts', 'src/a~b', 'src/a!b', 'src/a&b', '../x', 'src/./x', '/abs']) {
+      expect(featurePathProblem(p), p).toBeDefined();
+    }
+    expect(featurePathProblem('src/APP~1.HTM')).toBe('8.3 짧은 이름 꼴(~숫자) 경로 조각');
   });
 });
 
@@ -174,9 +196,104 @@ describe('assertSafeFiles', () => {
     );
   });
 
+  it('파일↔폴더 접두사 충돌은 invalid-path (대소문자 무시, 3단계 보안 L2)', () => {
+    for (const files of [
+      ['src/lib/extensions.ts', 'src/lib/extensions.ts/evil.ts'],
+      ['src', 'src/app.html'],
+      ['Src', 'src/app.html'],
+      ['a/b', 'A/B/c/d.ts'],
+    ]) {
+      expect(() => assertSafeFiles(files.map((path) => ({ path, content: '' }))), files.join(',')).toThrow(
+        expect.objectContaining({ code: 'invalid-path' }),
+      );
+    }
+    expect(prefixConflicts(['src/lib/extensions.ts', 'src/lib/extensions.ts/evil.ts'])).toEqual([
+      '"src/lib/extensions.ts/evil.ts": "src/lib/extensions.ts"이(가) 파일인데 폴더로 쓰임',
+    ]);
+    expect(prefixConflicts(['src/a.ts', 'src/lib/b.ts', 'srcx', 'src.ts'])).toEqual([]);
+  });
+
   it('대소문자만 다른 경로는 겹침으로 본다', () => {
     expect(() => assertSafeFiles([{ path: 'README.md', content: '' }, { path: 'readme.md', content: '' }])).toThrow(
       StarterGenerateError,
     );
+  });
+});
+
+describe('Drizzle 마이그레이션 예외 (3-0)', () => {
+  const ok = (path: string, content = '-- migration\nCREATE SCHEMA "app";\n') => forbiddenReason({ path, content });
+
+  it('drizzle/*.sql, drizzle/meta/*.json은 허용 (snapshot 이름 포함)', () => {
+    for (const p of ['drizzle/0000_init.sql', 'drizzle/0001_auth_tables.sql']) {
+      expect(isDrizzleMigrationPath(p), p).toBe(true);
+      expect(ok(p), p).toBeUndefined();
+    }
+    for (const p of ['drizzle/meta/_journal.json', 'drizzle/meta/0000_snapshot.json']) {
+      expect(isDrizzleMigrationPath(p), p).toBe(true);
+      expect(ok(p, '{"version":"7","dialect":"postgresql"}\n'), p).toBeUndefined();
+    }
+  });
+
+  it('다른 위치·깊이·대소문자의 sql·snapshot json은 계속 금지', () => {
+    for (const p of [
+      'x.sql', 'init.sql', 'src/drizzle/x.sql', 'drizzle/sub/x.sql', 'drizzle/meta/x.sql', 'migrations/0000.sql',
+      'Drizzle/x.sql', 'DRIZZLE/x.sql', 'drizzle/X.SQL', 'drizzle/x.Sql', 'drizzle/Meta/0000_snapshot.json',
+      'drizzle/meta/sub/0000_snapshot.json', 'src/drizzle/meta/0000_snapshot.json', 'drizzle/0000_snapshot.json',
+      'drizzle/meta/0000_snapshot.JSON',
+    ]) {
+      expect(isDrizzleMigrationPath(p), p).toBe(false);
+      expect(ok(p), p).toBeDefined();
+    }
+  });
+
+  it('예외는 데이터 검사만: 다른 확장자·자격 증명 이름·data/·내용 검사는 그대로', () => {
+    expect(ok('drizzle/seed.csv')).toBe('데이터 파일');
+    expect(ok('drizzle/dump.sql.gz')).toBe('압축 파일');
+    expect(ok('drizzle/meta/credentials.json', '{}')).toBe('자격 증명 JSON');
+    expect(ok('drizzle/meta/service-account.json', '{}')).toBe('자격 증명 JSON');
+    expect(ok('data/drizzle/0000.sql')).toBeDefined();
+    expect(ok('drizzle/0000.sql', `-- ${'-----BEGIN'} PRIVATE KEY-----\n`)).toBe('개인 키 내용');
+    expect(ok('drizzle/meta/0000_snapshot.json', '{"type": "service_account"}')).toBe('서비스 계정 키 형태의 내용');
+    const token = ['gl', 'pat-', 'abcdefghij1234567890'].join('');
+    expect(ok('drizzle/0001.sql', `CREATE TABLE t (v text); -- '${token}'\n`)).toBe('GitLab 토큰');
+  });
+
+  it('drizzle .sql에 INSERT INTO·COPY … FROM이 있으면 데이터 덤프로 거부 (대소문자 무시, 3단계 보안 L4)', () => {
+    const DUMP = '데이터 덤프(INSERT INTO·COPY … FROM)가 든 마이그레이션';
+    for (const sql of [
+      'INSERT INTO "mart"."sample" VALUES (1);\n',
+      'insert into t (a) values (1);\n',
+      'CREATE TABLE t (a int);\nInsert\n  Into t values (1);\n',
+      'COPY public.t (a, b) FROM stdin;\n1\t2\n\\.\n',
+      'copy t from \'/tmp/x.csv\' with csv;\n',
+      'COPY "staging"."sample"\n  FROM STDIN;\n',
+    ]) {
+      expect(ok('drizzle/0001_seed.sql', sql), sql).toBe(DUMP);
+    }
+    expect(forbiddenReason({ path: 'drizzle/0001.sql', content: new TextEncoder().encode('INSERT INTO t VALUES (1);') })).toBe(DUMP);
+    expect(() => assertSafeFiles([{ path: 'drizzle/0001.sql', content: 'INSERT INTO t VALUES (1);\n' }])).toThrow(
+      expect.objectContaining({ code: 'forbidden-file' }),
+    );
+  });
+
+  it('스키마 정의만 있는 마이그레이션은 통과 (INSERT·COPY 낱말 일부, 다른 문장)', () => {
+    for (const sql of [
+      'CREATE SCHEMA IF NOT EXISTS "auth";\nCREATE TABLE "auth"."users" ("id" uuid PRIMARY KEY);\n',
+      'CREATE TABLE t ("inserted_at" timestamp, "copy_from" text);\n',
+      'ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY ("a") REFERENCES "b"("id");\n',
+      'CREATE TABLE t (a int);\nCOPY;\nSELECT 1 FROM t;\n',
+    ]) {
+      expect(ok('drizzle/0000_init.sql', sql), sql).toBeUndefined();
+    }
+  });
+
+  it('assertSafeFiles를 통과한다', () => {
+    expect(() =>
+      assertSafeFiles([
+        { path: 'drizzle/0000_init.sql', content: 'CREATE SCHEMA "auth";\n' },
+        { path: 'drizzle/meta/_journal.json', content: '{}\n' },
+        { path: 'drizzle/meta/0000_snapshot.json', content: '{}\n' },
+      ]),
+    ).not.toThrow();
   });
 });

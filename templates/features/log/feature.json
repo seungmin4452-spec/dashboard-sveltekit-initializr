@@ -1,0 +1,11 @@
+{
+  "dependencies": {
+    "@wiax/dashboard-log": "^0.1.0"
+  },
+  "env": [
+    { "key": "CHAT_WEBHOOK_URL", "description": "오류 알림을 받을 Google Chat Space 웹훅 주소 (Space → 앱 및 통합 → 웹훅 추가). 비우면 알림 없이 로그만 남긴다. 값은 .env·CI 변수에만" },
+    { "key": "LOG_DIR", "description": "로그 파일 폴더 (기본 logs, 실행 폴더 기준). 쓸 수 없으면 콘솔(stdout)에만 남긴다" },
+    { "key": "APP_SERVICE", "description": "알림 제목에 쓰는 서비스 이름 (기본: package.json 이름과 같은 <슬러그>-dashboard)" }
+  ],
+  "readme": "서버 오류·5xx 응답·화면 오류를 팀 로그 형식(`시각 레벨 분류 메시지 key=value`, 한 줄 텍스트)으로 `logs/app-YYYY-MM-DD.log`에 남기고 14일 지난 파일은 지웁니다. 같은 줄은 콘솔(stdout)에도 나옵니다. 서버 코드에서는 `#lib/server/log.ts`의 `logger`만 씁니다(예: `logger.warn('data', '빈 결과', { dataset: 'sample' })`). error 이상은 `CHAT_WEBHOOK_URL`의 Google Chat Space로 알리고 같은 오류는 10분에 1번만 보냅니다. 주소가 비어 있으면 알림 없이 로그만 남깁니다. 데이터셋 라우트가 잡은 오류의 원인(파일 경로 등)은 로그 파일에만 남고 응답·알림에는 나가지 않습니다. 화면 오류는 `POST /api/client-errors`로 모읍니다(같은 출처 브라우저 요청만, 8KB·분당 30회 제한). 이 경로는 로그인 없이 열려 있어 화면 오류는 WARN으로 파일·콘솔에만 남기고 Chat 알림은 보내지 않습니다(알림이 필요하면 `createClientErrorEndpoint({ logger, alert: true })`). 알림 본문의 `<`·`>`·`&`는 Chat이 멘션·링크로 해석하지 않게 바꿔 보내고, DB 쿼리 오류는 SQL·매개변수 값 없이 원래 오류만 남깁니다. 쿼리 문자열·요청 본문·쿠키·토큰은 남기지 않습니다. 기본 Docker 이미지에는 `node` 사용자가 쓸 수 있는 `/app/logs`가 있습니다. 컨테이너를 지워도 남기려면 이 경로에 볼륨을 연결하세요."
+}

@@ -19,6 +19,7 @@
     "node": ">=22"
   },
   "dependencies": {
+    "@wiax/dashboard-auth": "workspace:*",
     "@wiax/dashboard-ui": "workspace:*",
     "@wiax/starter-core": "workspace:*",
     "fflate": "^0.8.4"

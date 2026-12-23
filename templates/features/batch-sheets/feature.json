@@ -1,0 +1,28 @@
+{
+  "dependencies": {
+    "@googleapis/sheets": "^18.3.0",
+    "@wiax/dashboard-batch": "^0.1.0"
+  },
+  "scripts": {
+    "batch:run": "node --env-file-if-exists=.env build --batch"
+  },
+  "env": [
+    {
+      "key": "GOOGLE_APPLICATION_CREDENTIALS",
+      "description": "배치가 Google API(BigQuery·Sheets)에 쓰는 서비스 계정 키 파일의 경로(파일 내용이 아님). 로컬은 저장소 밖 경로, 배치 컨테이너는 compose secret 경로(/run/secrets/gcp-service-account), GitLab CI는 File 타입 변수. 키 파일은 저장소·이미지·zip에 넣지 않는다"
+    },
+    {
+      "key": "SHEETS_SAMPLE_SPREADSHEET_ID",
+      "description": "예시 작업 sheets-sample 이 읽는 스프레드시트 ID (시트 주소의 /d/ 와 /edit 사이)"
+    },
+    {
+      "key": "SHEETS_SAMPLE_RANGE",
+      "description": "읽을 범위(A1 표기, 예: 실적!A1:C). 첫 행은 머리글 기준월·목표·실적"
+    },
+    {
+      "key": "CHAT_WEBHOOK_URL",
+      "description": "배치 실패·건너뜀을 알릴 Google Chat Space 웹훅 주소. 비우면 알림 없이 로그만 남긴다. 값은 .env·배치 서버 환경 파일·CI 변수에만"
+    }
+  ],
+  "readme": "배치는 웹과 같은 이미지(같은 `build/`)를 명령만 바꿔 별도 컨테이너로 한 번 돌리고 끝냅니다. 진입점은 `src/lib/server/hooks/90-batch.ts`로, `node build --batch [작업 이름…]`으로 띄우면 웹 서버가 포트를 열기 전에 배치를 돌리고 종료 코드(0 성공, 1 실패, 2 같은 작업이 이미 돌고 있어 건너뜀)와 함께 끝납니다. 로컬에서는 `.env`를 채우고 `pnpm build` 뒤 `pnpm batch:run`(모든 작업) 또는 `pnpm batch:run <작업 이름>`으로 돌립니다(배치 코드도 빌드에 들어가므로 코드를 바꾸면 다시 빌드). 작업은 `src/lib/server/batch/jobs/<작업 이름>.ts`의 `defineJob`이고, 흐름은 같은 mart 테이블 작업끼리 Postgres advisory lock → 원천 추출 → 화면과 같은 Zod 계약(`#lib/contracts.ts`) 검증 → `staging` 테이블 COPY → `mart` 테이블 교체(한 트랜잭션, 실패하면 둘 다 이전 그대로) → `audit.events` 기록(`batch.run`·`batch.fail`·`batch.skip`) → 실패·건너뜀은 `CHAT_WEBHOOK_URL`로 알림입니다. 계약 위반 행이 하나라도 있거나 원천이 0행이면 기본으로 적재하지 않습니다(작업의 `invalid`·`allowEmpty`로 바꿈). 로그는 stdout/stderr에 JSON 한 줄씩이며, 서비스 계정 파일 경로·웹훅 주소·DB 연결 정보·위반 행의 값·DB 오류 메시지 속 값은 남기지 않으며, Chat 알림의 `<`·`>`·`&`는 멘션·링크로 해석되지 않게 바꿔 보냅니다. 운영: 배치 서버에 `deploy/batch/compose.yml`과 `deploy/batch/crontab.example`(cron 예시)을 두고, 이미지 주소(`DASHBOARD_IMAGE`), 환경 파일(`BATCH_ENV_FILE`: `DATABASE_URL`과 아래 원천 키), 서비스 계정 파일(`GCP_SA_FILE`, 컨테이너 사용자 node만 읽게) 경로를 저장소 체크아웃 밖에 둡니다. 이미지 안에는 pnpm이 없으므로 컨테이너 명령은 `node build --batch`입니다. 테이블(`staging.sample`·`mart.sample`·`audit.events`)은 DB 기능의 마이그레이션에 이미 있습니다. Google Sheets 예시 작업은 `sheets-sample`(`src/lib/server/batch/jobs/sheets-sample.ts`)로, `SHEETS_SAMPLE_SPREADSHEET_ID`의 `SHEETS_SAMPLE_RANGE` 범위를 읽어(첫 행 머리글 `기준월`·`목표`·`실적`을 계약 키로 바꿈) `mart.sample`을 채웁니다. 시트는 서비스 계정 이메일에 뷰어로 공유하고, 서비스 계정은 읽기 전용 범위로만 접근합니다. BigQuery 배치도 켰다면 두 예시가 같은 `mart.sample`을 채우므로(잠금은 같아 동시에 돌지는 않음) 실제 작업에서는 하나만 남기거나 테이블을 나눕니다."
+}

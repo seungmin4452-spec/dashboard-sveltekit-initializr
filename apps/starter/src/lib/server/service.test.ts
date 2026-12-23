@@ -84,11 +84,16 @@ describe('GET /api/preview', () => {
   });
 
   it('예약어 슬러그, 알 수 없는 기능, 준비 중 기능도 400', async () => {
-    const { service } = setup();
+    // 기본 메타데이터는 모든 기능이 열려 있으므로 하나를 준비 중으로 바꾼 사본을 주입한다
+    const closed: StarterMetadata = {
+      ...defaultMetadata,
+      features: defaultMetadata.features.map((f) => (f.id === 'batch-sheets' ? { ...f, available: false } : f)),
+    };
+    const { service } = setup({ meta: closed });
     for (const qs of [
       toSearch({ name: 'a', slug: 'admin', orgDb: 'admin', features: [] }),
       toSearch({ name: 'a', slug: 'feed', orgDb: 'feed', features: ['nope'] }),
-      toSearch({ name: 'a', slug: 'feed', orgDb: 'feed', features: ['auth'] }),
+      toSearch({ name: 'a', slug: 'feed', orgDb: 'feed', features: ['batch-sheets'] }),
     ]) {
       const res = await service.preview(url('/api/preview', qs));
       expect(res.status).toBe(400);

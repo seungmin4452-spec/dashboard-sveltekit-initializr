@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseTemplateBundle } from './bundle.ts';
 import { StarterGenerateError } from './errors.ts';
-import { comparePaths } from './generate.ts';
+import { assertFeaturesAddOnly, comparePaths } from './generate.ts';
 import { isFeatureId } from './schema.ts';
 import type { FeatureManifest, GeneratedFile, TemplateSet } from './types.ts';
 
@@ -76,6 +76,9 @@ function isDir(path: string): boolean {
  *
  * 제외(대소문자 무시): node_modules/, .svelte-kit/, build/, dist/, .git/, coverage/, .pnpm-store/, data/, logs/,
  * pnpm-lock.yaml, .DS_Store, *.log, .env·.env.*(.env.example 제외), 심볼릭 링크.
+ *
+ * 기능 조각이 base 경로(대소문자 무시)·병합 파일·`.wiax/starter.json`에 쓰면 읽는 시점에 `invalid-template`
+ * (`assertFeaturesAddOnly`). 빌드(`scripts/bundle-templates.mjs`)가 이 함수를 쓰므로 템플릿을 묶을 때 실패한다.
  */
 export function loadTemplates(dir: string | URL): TemplateSet {
   const root = typeof dir === 'string' ? dir : fileURLToPath(dir);
@@ -121,7 +124,9 @@ export function loadTemplates(dir: string | URL): TemplateSet {
       features[id] = { manifest, files: isDir(filesDir) ? walk(filesDir) : [] };
     }
   }
-  return { base, features };
+  const set = { base, features };
+  assertFeaturesAddOnly(set);
+  return set;
 }
 
 /** 패키지에 묶인 템플릿 위치. src/·dist/ 어디서 불러도 `<패키지>/dist/templates.json`. */

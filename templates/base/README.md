@@ -20,7 +20,7 @@
    git push -u origin main
    ```
 4. **개발한다.** 아래 "로컬 개발"을 따른다. 처음 `pnpm install` 뒤 생기는 `pnpm-lock.yaml`도 커밋한다(CI가 이 파일로 설치한다).
-5. **GitLab CI로 Docker에 배포한다.** `main`에 올리면 `.gitlab-ci.yml`이 install → check → test → build → docker 이미지 순서로 실행한다. 서버 배포 작업은 팀 인프라에 맞춰 추가한다.
+5. **GitLab CI로 Docker에 배포한다.** `main`에 올리면 `.gitlab-ci.yml`이 install → check → test → build → docker 이미지 순서로 실행한다. 서버 배포 작업은 팀 인프라에 맞춰 `.gitlab/ci/` 아래 새 파일(`stage: deploy`)로 추가한다(아래 "CI 구조").
 
 ## 로컬 개발
 
@@ -39,7 +39,7 @@ pnpm dev                         # http://localhost:5173/__DASH_SLUG__/
 |---|---|
 | `pnpm dev` | 개발 서버 (포트 5173) |
 | `pnpm check` | 타입·Svelte 검사 |
-| `pnpm test` | 계산 규칙 시험 (`src/lib/*.test.ts`) |
+| `pnpm test` | 시험 (`src/**/*.test.ts`) |
 | `pnpm build` | 운영 빌드 (`build/`) |
 | `pnpm start` | 빌드 결과 실행 (`node build`, 포트 3000) |
 
@@ -84,7 +84,12 @@ src/lib/model.ts              계산 규칙 (순수 함수) + model.test.ts
 src/routes/+page.*            예시 화면
 src/routes/api/datasets/**    공통 데이터셋 API
 src/routes/health/+server.ts  상태 확인
-src/hooks.server.ts           HTML·JSON 응답 압축
+src/hooks.server.ts           HTML·JSON 응답 압축 + 기능 hooks 합치기
+src/hooks.client.ts           기능 클라이언트 hooks 합치기
+src/lib/extensions.ts         확장 지점 합치기 규칙 (hooks·메뉴) + extensions.test.ts
+src/lib/server/hooks/*.ts     기능 서버 hooks (기능을 켜면 생김)
+src/lib/client/hooks/*.ts     기능 클라이언트 hooks (기능을 켜면 생김)
+src/lib/nav/*.ts              메뉴 항목 (있으면 화면 위에 메뉴가 보임)
 ```
 
 새 데이터셋 추가: `contracts.ts`에 계약 → `fixture.ts`에 가상 데이터 → `dashboard.ts` 설명 등록 → `model.ts`에 계산과 시험 → 화면.
@@ -97,6 +102,21 @@ docker run -p 3000:3000 __DASH_SLUG__-dashboard    # http://localhost:3000/__DAS
 ```
 
 CI에서는 `NPM_TOKEN`에 `CI_JOB_TOKEN`을 쓴다. `@wiax` 레지스트리 프로젝트의 Job token 허용 목록에 이 저장소를 추가해야 한다. 이미지는 GitLab 컨테이너 레지스트리(`$CI_REGISTRY_IMAGE`)에 커밋 SHA와 브랜치 이름 태그로 올라간다.
+
+### CI 구조
+
+- `.gitlab-ci.yml`: 단계 선언(`install → check → test → build → docker → migrate → deploy`)과 기본 작업. `.gitlab/ci/*.yml`을 `include`한다.
+- `.gitlab/ci/00-common.yml`: 공통 숨은 작업 `.pnpm`(pnpm 설치·캐시). 고치지 않는다.
+- 작업을 더할 때는 기존 파일을 고치지 말고 `.gitlab/ci/<이름>.yml`을 새로 만든다. pnpm이 필요하면 `extends: .pnpm`. 서버 배포는 `stage: deploy`.
+- DB 기능을 켜면 `.gitlab/ci/db.yml`의 마이그레이션 작업(`stage: migrate`)이 deploy 앞에 돈다.
+- 배포 비밀(`DATABASE_URL`, `GOOGLE_CLIENT_SECRET`, 웹훅 주소 등)은 Settings → CI/CD → Variables에 Masked·Protected로, **Environment scope를 `production` 같은 환경으로 좁혀** 등록한다. 그 값을 쓰는 migrate·deploy 작업에만 `environment: production`을 두면 install·check·test·build 등 다른 작업에는 노출되지 않는다.
+
+## 보안 주의
+
+- 부서 앱들은 같은 도메인(같은 출처)에서 경로(`/<slug>/`)로만 나뉜다. 그래서 한 앱의 XSS나 오염된 의존성은 같은 도메인의 다른 앱 세션에도 영향을 준다. 한 앱의 XSS는 모든 앱의 문제다.
+- 화면에서 `{@html}`을 쓰지 않는다. 의존성은 꼭 필요할 때만, 관리가 잘 되는 패키지로 신중하게 추가한다.
+- 모든 응답에 `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` 헤더가 붙는다(`src/hooks.server.ts`, 이미 정한 값은 덮지 않음).
+- GCP 서비스 계정 키 파일 등 비밀 파일은 저장소 폴더 밖에 두고 경로만 환경 변수로 준다. `.gitignore`·`.dockerignore`가 막아 주지만 저장소 안에 두지 않는 것이 원칙이다.
 
 ## 스타터 정보
 

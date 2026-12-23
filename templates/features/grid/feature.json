@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "@wiax/dashboard-grid": "^0.1.0"
+  },
+  "readme": "`/grid` 화면에 예시 표가 생기고 위쪽 메뉴에 `표` 링크가 붙습니다. 표는 `@wiax/dashboard-grid`의 `Grid` 컴포넌트(TanStack Table, Svelte 5)이며 머리글 버튼으로 정렬, 검색 입력으로 전체 열 검색, 아래 버튼으로 페이지를 넘깁니다. 처리는 모두 화면이 받은 행 안에서 하므로 수천 행 이하의 표에 맞습니다. 예시는 `src/routes/grid/+page.server.ts`가 `sample` 데이터셋을 읽어 `#lib/model.ts`의 `summarize`로 차이·달성률을 계산하고, `src/routes/grid/+page.svelte`가 열 정의(`GridColumn`)만 적어 표를 그립니다. 열은 `{ key, header, type: 'number', format, cellClass }` 형식이고 숫자 형식은 `@wiax/dashboard-ui/format`의 `fmt`를 그대로 넘깁니다. 표 이름(`caption`)은 화면 낭독기용으로 꼭 넣고, 정렬 상태는 머리글의 `aria-sort`로 전달됩니다. 메뉴 이름·순서는 `src/lib/nav/grid.ts`에서 바꿉니다."
+}
