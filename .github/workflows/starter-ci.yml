@@ -1,0 +1,130 @@
+# 스타터 자체 CI (지시서 5장). 부서 앱의 .gitlab-ci.yml 과는 별개다.
+#
+# 작업 구성
+#   workspace : install(--frozen-lockfile) -> build:packages -> -r check -> -r test -> 스타터 웹 빌드
+#   generate  : 생성 행렬 8조합(default + 기능 하나씩 7) 병렬. 생성 -> 로컬 .tgz 설치 -> check -> build -> test
+#   verify    : 9조합 정적 점검·CI YAML, 결정성(CLI·웹 zip), base 템플릿 그대로 빌드, stage2 회귀(웹 zip = CLI)
+#   full      : 전체 조합 설치·빌드·시험 + 실행(Postgres 컨테이너) + Docker 이미지
+#   result    : 위 작업이 모두 성공해야 통과하는 한 개의 종합 검사 (main 브랜치 보호의 필수 상태 검사로 지정)
+#
+# 로컬 재현: README 가 아직 없어 docs/progress.md 의 "5단계(스타터 CI)" 절에 적어 두었다. 요약:
+#   pnpm install --frozen-lockfile && pnpm build:packages && pnpm -r check && pnpm -r test
+#   node scripts/verify/stage3.mjs --skip-workspace --skip-determinism --skip-base --skip-regression --skip-docker --only=default
+#
+# 비밀값을 쓰지 않는다. 레지스트리 대신 이 저장소에서 pnpm pack 한 .tgz 로 @wiax/* 를 설치한다.
+name: Starter CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: starter-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: 'true'
+  # 생성 앱 설치 시험용 가짜 값(.npmrc 는 시험에서 지우므로 쓰이지 않는다)
+  NPM_TOKEN: dummy-token-value
+
+jobs:
+  workspace:
+    name: workspace (build, check, test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6 # 버전은 package.json 의 packageManager 에서
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:packages
+      - run: pnpm -r check
+      - run: pnpm -r test
+      - run: pnpm --filter starter build
+
+  generate:
+    name: generate (${{ matrix.combo }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        combo: [default, log, db, auth, crud, grid, batch-bigquery, batch-sheets]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:packages
+      - name: 생성 행렬 ${{ matrix.combo }}
+        run: >-
+          node scripts/verify/stage3.mjs
+          --skip-workspace --skip-determinism --skip-base --skip-regression --skip-docker
+          --only=${{ matrix.combo }}
+
+  verify:
+    name: verify (CI YAML, determinism, base, stage2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:packages
+      - run: pnpm --filter starter build
+      - name: 9조합 생성·정적 점검·CI YAML (설치 없음)
+        run: >-
+          node scripts/verify/stage3.mjs
+          --skip-workspace --skip-determinism --skip-base --skip-regression --skip-docker --ci-only
+      - name: 결정성, base 템플릿 그대로 빌드, stage2 회귀(웹 zip = CLI)
+        run: node scripts/verify/stage3.mjs --skip-workspace --skip-matrix
+
+  full:
+    name: full (all features, runtime, Docker image)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:packages
+      - name: 전체 조합 설치·빌드·시험, 실행(Postgres 컨테이너), Docker 이미지
+        run: >-
+          node scripts/verify/stage3.mjs
+          --skip-workspace --skip-determinism --skip-base --skip-regression
+          --only=full
+
+  result:
+    name: Starter CI result
+    if: ${{ always() }}
+    needs: [workspace, generate, verify, full]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 모든 작업 성공 여부
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do
+            if [ "$r" != "success" ]; then echo "실패 또는 취소된 작업이 있음"; exit 1; fi
+          done

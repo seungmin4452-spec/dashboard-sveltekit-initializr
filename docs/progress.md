@@ -350,6 +350,23 @@
   - generator-engineer: 조각이 base 경로(대소문자 무시)·병합 파일(`package.json`·`.env.example`·`README.md`)·`.wiax/starter.json`에 쓰면 `invalid-template`(summary 고정 문구·경로 없음, details `<id>: <경로>`, 위반 모아 한 번에). 검사 시점: `loadTemplates`(빌드 묶기·CLI `--templates`), `parseTemplateBundle`, `generateFiles`(켜진 조각). 공개 API `MERGED_PATHS`·`featureOverwrites`·`assertFeaturesAddOnly`. 조각끼리 같은 새 경로·같은 바이트 허용은 그대로. 확인: starter-core check·test 143(스냅샷 4개 갱신, 예상 목록과 일치), build "base 32파일, 조각 4개(auth, db, grid, log)", create-dashboard 20+1건너뜀, starter 44. 종단: 기본·`db` 생성의 CI 파일이 템플릿과 바이트 동일, yaml로 include 합쳐 extends·needs·stage 해석 확인. 미확인: 실제 GitLab, 생성 앱 install·build.
 - **4-2 담당**: 새 에이전트 `skill-builder`(`.claude/agents/skill-builder.md`). `feature-builder` 지침도 "새 파일만" 규칙으로 갱신.
 
+### 5단계(스타터 CI) 계약 (메인, 2026-12-23)
+
+- 3단계 커밋(`08679cb`, `02e869a`) push 완료(사용자 승인).
+- **GitHub Actions** `.github/workflows/starter-ci.yml`(지시서 5장). 트리거: `main` push, PR, 수동(`workflow_dispatch`). `ubuntu-latest`, Node 22, pnpm 10.30.0(루트 `packageManager`), 액션은 메이저 태그 고정(`@v4` 등, `latest`·브랜치 금지), 권한 `contents: read`, 비밀값 사용 없음.
+- 작업: (1) workspace: `pnpm install --frozen-lockfile` → `build:packages` → `-r check` → `-r test` → `starter build`. (2) 생성 행렬: 9조합을 **매트릭스 병렬 작업**으로(`stage3.mjs --only=<조합>` + 필요한 skip). (3) 결정성·base 그대로 빌드·stage2 회귀·CI YAML. (4) full 조합 런타임(Postgres는 `docker run` 그대로 또는 서비스 컨테이너)과 Docker 이미지. pnpm 저장소 캐시 사용.
+- 검증 스크립트는 Linux에서도 돌아야 한다(경로·`.cmd`·프로세스 종료·임시 폴더). 필요하면 `scripts/verify/*`를 고친다.
+- "하나라도 실패하면 배포를 막는다": 지금 스타터 배포 작업이 없으므로 `main` 브랜치 보호의 필수 상태 검사로 지정하라는 안내를 README 또는 progress에 남긴다(설정은 사용자).
+
+### 5단계 결과 (starter-verifier, 2026-12-23)
+
+- `.github/workflows/starter-ci.yml`: 작업 `workspace`, `generate`(매트릭스 8: default·log·db·auth·crud·grid·batch-bigquery·batch-sheets), `verify`(정적·CI YAML·결정성·base·stage2 회귀), `full`(런타임·Postgres·Docker 이미지), `result`("Starter CI result", 모두 success여야 통과). 액션 `actions/checkout@v7`, `actions/setup-node@v7`(cache pnpm), `pnpm/action-setup@v6`(메인이 최신 메이저 확인). tgz·dist는 작업마다 다시 만듦(artifact보다 빠름).
+- `stage3.mjs`: 모르는 `--only` 조합은 종료 2, GitHub에서 `::error::`·`$GITHUB_STEP_SUMMARY`, stage2 실패 시 마지막 40줄.
+- 확인: actionlint 0오류. Windows: workspace 단계, `default` 19/19, `--ci-only` 52/52, 결정성·base·회귀 21/21, `full` 60/60. Linux 컨테이너(node:22, docker.sock): build·check, `default` 19/19, 결정성·base·회귀 21/21, `full` 60/60. **`pnpm -r test`의 `packages/db` Docker 시험만 컨테이너 안에서 ECONNREFUSED**(중첩 Docker 추정, GitHub에서 확인).
+- 로컬 재현: `pnpm install --frozen-lockfile && pnpm build:packages && pnpm -r check && pnpm -r test && pnpm --filter starter build`, `node scripts/verify/stage3.mjs --skip-workspace --skip-determinism --skip-base --skip-regression --skip-docker --only=<조합>`, `… --ci-only`, `node scripts/verify/stage3.mjs --skip-workspace --skip-matrix`, `… --only=full`(Docker 포함).
+- 브랜치 보호(사용자 설정): Settings → Branches → `main` → Require status checks → **`Starter CI result`**.
+- 위험: `stage3.mjs`의 YAML 점검이 간접 의존 `yaml`에 기댐, `pnpm/action-setup@v6` 후속 액션 안내.
+
 ## 남은 문제
 
 - ~~core `DatasetError` 절대 경로 노출~~ → 보안 M3로 수정(2026-12-22): 응답 메시지에 경로·내용·값 없음, 원래 오류는 `error.cause`(`{ path, error }`, 계약 위반은 ZodError). 파일 없음·읽기 실패 503, JSON 깨짐·최상위 비객체 502. `num` 메시지는 값 제외. changeset `dataset-error-no-leak`(core patch).

@@ -1,5 +1,8 @@
-// 3단계 독립 검증(지시서 5장 생성 행렬 + 3단계 완료 기준).
-// 사용: node scripts/verify/stage3.mjs [--keep] [--skip-workspace] [--skip-matrix] [--skip-docker] [--skip-regression] [--only=<조합,...>]
+// 3단계 독립 검증(지시서 5장 생성 행렬 + 3단계 완료 기준). 스타터 CI(.github/workflows/starter-ci.yml)도 이 스크립트를 쓴다.
+// 사용: node scripts/verify/stage3.mjs [--keep] [--skip-workspace] [--skip-matrix] [--skip-docker] [--skip-regression]
+//        [--skip-determinism] [--skip-base] [--ci-only] [--only=<조합,...>]
+// 조합 이름: default, log, db, auth, crud, grid, batch-bigquery, batch-sheets, full (모르는 이름은 오류 종료 2).
+// GITHUB_ACTIONS 환경이면 실패 항목을 ::error:: 주석과 $GITHUB_STEP_SUMMARY 표로도 남긴다.
 // 시스템 임시 폴더에서만 작업하고 끝나면 지운다(실패 시 경로를 남긴다). 레지스트리 대신 로컬 pnpm pack tgz 사용.
 // Docker(Postgres 컨테이너)가 필요하다. 실제 Google·BigQuery·Sheets·Chat 호출은 하지 않는다(가짜 값).
 import { spawn, spawnSync } from 'node:child_process';
@@ -18,6 +21,10 @@ const has = (f) => args.includes(f);
 const keep = has('--keep');
 const only = (args.find((a) => a.startsWith('--only=')) ?? '').slice(7).split(',').filter(Boolean);
 const isWin = process.platform === 'win32';
+const inGha = process.env.GITHUB_ACTIONS === 'true';
+const KNOWN = ['default', 'log', 'db', 'auth', 'crud', 'grid', 'batch-bigquery', 'batch-sheets', 'full'];
+const badOnly = only.filter((o) => !KNOWN.includes(o));
+if (badOnly.length) { console.error(`알 수 없는 조합: ${badOnly.join(',')} (가능: ${KNOWN.join(',')})`); process.exit(2); }
 const T0 = Date.now();
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wiax-v3-'));
 const results = [];
@@ -632,7 +639,8 @@ if (!has('--skip-regression')) {
   const r = run('node', [path.join(root, 'scripts/verify/stage2.mjs'), '--skip-build', '--skip-workspace'], root);
   const m = r.out.match(/(\d+)\/(\d+) 통과/);
   const failedLines = r.out.split(/\r?\n/).filter((l) => /^FAIL\s/.test(l)).map((l) => l.slice(0, 140));
-  rec('회귀: stage2.mjs --skip-build --skip-workspace', r.code === 0, `${m ? m[0] : '결과 줄 없음'}, ${Math.round((Date.now() - t) / 1000)}s${failedLines.length ? '; 실패: ' + failedLines.slice(0, 6).join(' || ') : ''}`);
+  if (r.code !== 0) console.log('--- stage2.mjs 출력 끝 40줄 ---\n' + tail(r.out, 40) + '\n---');
+  rec('회귀: stage2.mjs --skip-build --skip-workspace', r.code === 0,`${m ? m[0] : '결과 줄 없음'}, ${Math.round((Date.now() - t) / 1000)}s${failedLines.length ? '; 실패: ' + failedLines.slice(0, 6).join(' || ') : ''}`);
 }
 
 // ---------- 표
@@ -645,6 +653,16 @@ const failed = results.filter((x) => x.ok === false);
 const skipped = results.filter((x) => x.ok === null);
 console.log(`\n${results.filter((x) => x.ok).length}/${results.length} 통과, 실패 ${failed.length}, 미실행 ${skipped.length}, ${Math.round((Date.now() - T0) / 1000)}초`);
 if (failed.length) { console.log('\n실패 항목:'); for (const x of failed) console.log(`- ${x.name}\n    ${x.note}`); }
+if (inGha) {
+  const esc = (s) => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+  for (const x of failed) console.log(`::error title=${esc('검증 실패')}::${esc(x.name + ' -- ' + x.note.slice(0, 1500))}`);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const cell = (s) => String(s).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+    const lines = [`### stage3 ${args.join(' ')}`, '', `${results.filter((x) => x.ok).length}/${results.length} 통과, 실패 ${failed.length}, 미실행 ${skipped.length}`, ''];
+    if (failed.length) { lines.push('| 실패 항목 | 내용 |', '|---|---|'); for (const x of failed) lines.push(`| ${cell(x.name)} | ${cell(x.note.slice(0, 400))} |`); }
+    try { fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n'); } catch { /* 요약은 부가 기능 */ }
+  }
+}
 if (keep || failed.length) console.log('임시 폴더 유지:', tmp);
 else {
   try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); } catch { if (isWin) spawnSync('cmd', ['/c', 'rd', '/s', '/q', tmp]); }
