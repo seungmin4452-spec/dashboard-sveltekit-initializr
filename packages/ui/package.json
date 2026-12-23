@@ -1,6 +1,6 @@
 {
   "name": "@wiax/dashboard-ui",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "공통 화면 자산: v18.1 테마, 표시 형식, Svelte 컴포넌트",
   "license": "UNLICENSED",
