@@ -13,7 +13,7 @@
 | 2. apps/starter | 완료 (2026-12-22) | verifier 76/76 통과(stage2.mjs 전체 118초), 메인 재실행 72/72(--skip-build --skip-workspace), security 높음 0·중간 1→수정 | Google 로그인은 auth 완료 후 연결 |
 | 3. 기능 조각 (log, auth, db, crud, grid, batch-*) | 완료 (2026-12-23) | stage3.mjs: 첫 전체 143/151(실패 8 = 스크립트·낡은 기대값), 수정 후 부분 재실행 CI 52/52·full 실행 50/50·stage2 72/72, 제품 실패 0. security 높음 0·중간 3→수정 | 생성 행렬 9조합 install/check/build/test, 전체 조합 Docker 이미지 healthy. 스타터 웹 Google 로그인 연결 |
 | 4. Claude 스킬·CLI 확장 | 설계 확정·지시서 반영 (2026-12-23) | - | `docs/skill-design.md`. 4-1은 3단계·스타터 CI 검증 통과 뒤, 4-4는 릴리스 2개 이후 |
-| 5. 스타터 CI | 대기 | - | |
+| 5. 스타터 CI | 완료 (2026-12-23) | GitHub Actions 첫 실행 run 51246795772 전체 success(12작업, 약 2분 30초), Linux에서 db·auth·batch Postgres 시험 실제 통과 | 브랜치 보호 필수 검사 `Starter CI result` 지정은 사용자 |
 
 ## 결정 사항 (2026-12-22 사용자 인터뷰)
 
@@ -362,9 +362,10 @@
 
 - `.github/workflows/starter-ci.yml`: 작업 `workspace`, `generate`(매트릭스 8: default·log·db·auth·crud·grid·batch-bigquery·batch-sheets), `verify`(정적·CI YAML·결정성·base·stage2 회귀), `full`(런타임·Postgres·Docker 이미지), `result`("Starter CI result", 모두 success여야 통과). 액션 `actions/checkout@v7`, `actions/setup-node@v7`(cache pnpm), `pnpm/action-setup@v6`(메인이 최신 메이저 확인). tgz·dist는 작업마다 다시 만듦(artifact보다 빠름).
 - `stage3.mjs`: 모르는 `--only` 조합은 종료 2, GitHub에서 `::error::`·`$GITHUB_STEP_SUMMARY`, stage2 실패 시 마지막 40줄.
-- 확인: actionlint 0오류. Windows: workspace 단계, `default` 19/19, `--ci-only` 52/52, 결정성·base·회귀 21/21, `full` 60/60. Linux 컨테이너(node:22, docker.sock): build·check, `default` 19/19, 결정성·base·회귀 21/21, `full` 60/60. **`pnpm -r test`의 `packages/db` Docker 시험만 컨테이너 안에서 ECONNREFUSED**(중첩 Docker 추정, GitHub에서 확인).
+- 확인: actionlint 0오류. Windows: workspace 단계, `default` 19/19, `--ci-only` 52/52, 결정성·base·회귀 21/21, `full` 60/60. Linux 컨테이너(node:22, docker.sock): build·check, `default` 19/19, 결정성·base·회귀 21/21, `full` 60/60. `packages/db` Docker 시험은 로컬 Linux 컨테이너 안에서만 ECONNREFUSED(중첩 Docker) — **GitHub 러너에서는 통과(7 tests)로 해소**.
 - 로컬 재현: `pnpm install --frozen-lockfile && pnpm build:packages && pnpm -r check && pnpm -r test && pnpm --filter starter build`, `node scripts/verify/stage3.mjs --skip-workspace --skip-determinism --skip-base --skip-regression --skip-docker --only=<조합>`, `… --ci-only`, `node scripts/verify/stage3.mjs --skip-workspace --skip-matrix`, `… --only=full`(Docker 포함).
 - 브랜치 보호(사용자 설정): Settings → Branches → `main` → Require status checks → **`Starter CI result`**.
+- GitHub 첫 실행(2026-12-23, `bef0bcb`): workspace 59초, generate 8개 각 40~60초(병렬), verify 61초, full 143초(60/60, Postgres·Docker 이미지), result success. 전체 약 2분 30초.
 - 위험: `stage3.mjs`의 YAML 점검이 간접 의존 `yaml`에 기댐, `pnpm/action-setup@v6` 후속 액션 안내.
 
 ## 남은 문제
